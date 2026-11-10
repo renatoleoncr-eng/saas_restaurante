@@ -93,7 +93,7 @@ router.get('/accounts/all', async (req, res) => {
     const formattedAccounts = accounts.map(acc => {
       const totalAmount = parseFloat(acc.total || 0);
       const totalPaid = parseFloat(acc.totalPaid || 0);
-      const deuda = Math.max(0, totalAmount - totalPaid);
+      const deuda = Math.max(0, Math.round((totalAmount - totalPaid) * 100) / 100);
       return {
         ...acc,
         totalPaid,

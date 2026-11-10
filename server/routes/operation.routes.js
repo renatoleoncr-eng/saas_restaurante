@@ -760,7 +760,7 @@ router.post('/accounts/:id/pay', upload.array('evidence', 10), async (req, res) 
     const totalPaid = allPayments.reduce((sum, p) => sum + Number(p.amount), 0);
     let closedTable = null;
     // Auto-close if fully paid
-    if (totalPaid >= Number(account.total)) {
+    if (Math.round(totalPaid * 100) >= Math.round(Number(account.total) * 100)) {
       if (account.status === 'open') {
         account.status = 'closed';
         account.closedAt = new Date();
@@ -1075,7 +1075,7 @@ const checkStockAvailability = async (orderItems, tenantId) => {
         }
       });
       console.log(`[StockCheck] Validating Ingredient ${id} (${ing?.name}): Req ${ingredientReqs[id].qty}, Avail ${ing?.stock}`);
-      if (!ing || parseFloat(ing.stock) < ingredientReqs[id].qty) {
+      if (!ing || Math.round(parseFloat(ing.stock || 0) * 10000) < Math.round(ingredientReqs[id].qty * 10000)) {
         errors.push(`Insumo insuficiente: ${ingredientReqs[id].name} (Req: ${ingredientReqs[id].qty}${ing?.unit || ''}, Disp: ${ing?.stock || 0}${ing?.unit || ''})`);
       }
     }
@@ -1309,10 +1309,10 @@ const processStockChange = async (productId, quantity, isDeduction, presentation
             });
             const currentStock = parseFloat(recipe.Ingredient.stock || 0);
             previousStock = currentStock;
-            if (currentStock < amount) {
+            if (Math.round(currentStock * 10000) < Math.round(amount * 10000)) {
               throw new Error(`Stock insuficiente de ingrediente: ${recipe.Ingredient.name} (Req: ${amount}, Disp: ${currentStock})`);
             }
-            const newStockVal = currentStock - amount;
+            const newStockVal = Math.round((currentStock - amount) * 10000) / 10000;
             recipe.Ingredient.stock = newStockVal;
             await recipe.Ingredient.save({
               transaction
@@ -1455,10 +1455,10 @@ const processStockChange = async (productId, quantity, isDeduction, presentation
         });
         const currentStock = Number(targetStockModel.stock || 0);
         previousStockCalc = currentStock;
-        if (currentStock < quantity) {
+        if (Math.round(currentStock * 10000) < Math.round(quantity * 10000)) {
           throw new Error(`Stock insuficiente para ${targetStockModel.name || product.name} (Req: ${quantity}, Disp: ${currentStock})`);
         }
-        const newStockValueVal = currentStock - quantity;
+        const newStockValueVal = Math.round((currentStock - quantity) * 10000) / 10000;
         targetStockModel.stock = newStockValueVal;
         await targetStockModel.save({
           transaction
@@ -1777,11 +1777,11 @@ router.post('/orders', async (req, res) => {
                       lock: true
                     });
                     const currentStock = parseFloat(recipe.Ingredient.stock || 0);
-                    if (currentStock < amount) {
+                    if (Math.round(currentStock * 10000) < Math.round(amount * 10000)) {
                       throw new Error(`Stock insuficiente de ingrediente: ${recipe.Ingredient.name} (Req: ${amount}, Disp: ${currentStock})`);
                     }
                     const previousStock = currentStock;
-                    const newStockVal = currentStock - amount;
+                    const newStockVal = Math.round((currentStock - amount) * 10000) / 10000;
                     recipe.Ingredient.stock = newStockVal;
                     await recipe.Ingredient.save({
                       transaction: t
@@ -2517,12 +2517,12 @@ router.get('/reports/daily', async (req, res) => {
         start,
         end
       },
-      totalSales,
-      totalExpenses,
-      balance: totalSales - totalExpenses,
+      totalSales: Math.round(totalSales * 100) / 100,
+      totalExpenses: Math.round(totalExpenses * 100) / 100,
+      balance: Math.round((totalSales - totalExpenses) * 100) / 100,
       currentCashBalance,
       // Global Cash (Deprecated)
-      totalPending,
+      totalPending: Math.round(totalPending * 100) / 100,
       closedCount: closedCount,
       openCount: openAccounts.length,
       movements: payments,
@@ -2727,7 +2727,7 @@ router.delete('/payments/:id', async (req, res) => {
         const totalPaid = allPayments.reduce((sum, p) => sum + Number(p.amount), 0);
 
         // If the account was closed but is no longer fully paid, reopen it
-        if (totalPaid < Number(account.total) && account.status === 'closed') {
+        if (Math.round(totalPaid * 100) < Math.round(Number(account.total) * 100) && account.status === 'closed') {
           account.status = 'open';
           account.closedAt = null;
 
