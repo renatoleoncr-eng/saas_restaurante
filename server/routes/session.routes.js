@@ -77,8 +77,10 @@ router.get('/sessions/current', async (req, res) => {
             }
         });
 
+        Object.keys(paymentTotals).forEach(k => { paymentTotals[k] = Math.round(paymentTotals[k] * 100) / 100; });
+        Object.keys(expenseTotals).forEach(k => { expenseTotals[k] = Math.round(expenseTotals[k] * 100) / 100; });
         const expected = {
-            efectivo: parseFloat(activeSession.openingCash) + paymentTotals.efectivo - expenseTotals.efectivo,
+            efectivo: Math.round(((parseFloat(activeSession.openingCash) || 0) + paymentTotals.efectivo - expenseTotals.efectivo) * 100) / 100,
             tarjeta: paymentTotals.tarjeta,
             yape: paymentTotals.yape,
             transferencia: paymentTotals.transferencia
@@ -239,8 +241,10 @@ router.get('/sessions/:id/details', async (req, res) => {
             }
         });
 
+        Object.keys(paymentTotals).forEach(k => { paymentTotals[k] = Math.round(paymentTotals[k] * 100) / 100; });
+        Object.keys(expenseTotals).forEach(k => { expenseTotals[k] = Math.round(expenseTotals[k] * 100) / 100; });
         const expected = {
-            efectivo: parseFloat(session.openingCash) + paymentTotals.efectivo - expenseTotals.efectivo,
+            efectivo: Math.round(((parseFloat(session.openingCash) || 0) + paymentTotals.efectivo - expenseTotals.efectivo) * 100) / 100,
             tarjeta: paymentTotals.tarjeta,
             yape: paymentTotals.yape,
             transferencia: paymentTotals.transferencia
@@ -587,8 +591,10 @@ router.post('/sessions/:id/print', async (req, res) => {
             if (expenseTotals[method] !== undefined) expenseTotals[method] += parseFloat(e.amount);
         });
 
+        Object.keys(paymentTotals).forEach(k => { paymentTotals[k] = Math.round(paymentTotals[k] * 100) / 100; });
+        Object.keys(expenseTotals).forEach(k => { expenseTotals[k] = Math.round(expenseTotals[k] * 100) / 100; });
         const expected = {
-            efectivo: parseFloat(session.openingCash) + paymentTotals.efectivo - expenseTotals.efectivo,
+            efectivo: Math.round(((parseFloat(session.openingCash) || 0) + paymentTotals.efectivo - expenseTotals.efectivo) * 100) / 100,
             efectivoIn: paymentTotals.efectivo,
             efectivoOut: expenseTotals.efectivo,
             tarjeta: paymentTotals.tarjeta,
