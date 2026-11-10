@@ -119,7 +119,7 @@ const syncQrSum = async (qrId, tenantId, transaction = null) => {
             })
             .reduce((acc, curr) => acc + parseFloat(curr.amount || 0), 0);
 
-        qr.accumulated_month_sum = Math.max(0, income - expense);
+        qr.accumulated_month_sum = Math.max(0, Math.round((income - expense) * 100) / 100);
         qr.accumulated_month_key = monthKey;
         await qr.save({ transaction });
 
@@ -155,7 +155,7 @@ const consumeQrLimit = async (amount, tenantId, transaction = null) => {
         }
 
         for (const qr of qrs) {
-            if (qr.isUnlimited || parseFloat(qr.accumulated_month_sum) < parseFloat(qr.limitAmount)) {
+            if (qr.isUnlimited || Math.round(parseFloat(qr.accumulated_month_sum || 0) * 100) < Math.round(parseFloat(qr.limitAmount || 0) * 100)) {
                 selectedQr = qr;
                 break;
             }
@@ -163,12 +163,12 @@ const consumeQrLimit = async (amount, tenantId, transaction = null) => {
 
         if (!selectedQr) return null;
 
-        const newSum = parseFloat(selectedQr.accumulated_month_sum) + parseFloat(amount);
+        const newSum = Math.round((parseFloat(selectedQr.accumulated_month_sum || 0) + parseFloat(amount || 0)) * 100) / 100;
         selectedQr.accumulated_month_sum = newSum;
         await selectedQr.save({ transaction });
 
         // Trigger notifications if limit reached
-        if (!selectedQr.isUnlimited && newSum >= parseFloat(selectedQr.limitAmount)) {
+        if (!selectedQr.isUnlimited && Math.round(newSum * 100) >= Math.round(parseFloat(selectedQr.limitAmount || 0) * 100)) {
             sendQrLimitWebhook(selectedQr);
         }
 
@@ -282,7 +282,7 @@ router.put('/:id', upload.single('image'), async (req, res) => {
 
         await qr.save();
         
-        if (!qr.isUnlimited && parseFloat(qr.accumulated_month_sum) >= parseFloat(qr.limitAmount)) {
+        if (!qr.isUnlimited && Math.round(parseFloat(qr.accumulated_month_sum || 0) * 100) >= Math.round(parseFloat(qr.limitAmount || 0) * 100)) {
             sendQrLimitWebhook(qr);
         }
 
@@ -349,7 +349,7 @@ router.get('/active', async (req, res) => {
         }
 
         for (const qr of qrs) {
-            if (qr.isUnlimited || parseFloat(qr.accumulated_month_sum) < parseFloat(qr.limitAmount)) {
+            if (qr.isUnlimited || Math.round(parseFloat(qr.accumulated_month_sum || 0) * 100) < Math.round(parseFloat(qr.limitAmount || 0) * 100)) {
                 activeQr = qr;
                 exhausted = false;
                 break;
@@ -367,7 +367,7 @@ router.get('/active', async (req, res) => {
                 isActive: !!activeQr.isActive
             },
             message: activeQr.isUnlimited ? 'Ilimitado' : 'Capacidad disponible',
-            remainingCapacity: activeQr.isUnlimited ? null : (parseFloat(activeQr.limitAmount) - parseFloat(activeQr.accumulated_month_sum))
+            remainingCapacity: activeQr.isUnlimited ? null : (Math.round((parseFloat(activeQr.limitAmount) - parseFloat(activeQr.accumulated_month_sum)) * 100) / 100)
         };
 
         return res.json(responseData);
@@ -414,7 +414,7 @@ router.post('/:id/adjust', async (req, res) => {
         }
 
         const adjustmentValue = parseFloat(adjustment || 0);
-        let newSum = parseFloat(qr.accumulated_month_sum) + adjustmentValue;
+        let newSum = Math.round((parseFloat(qr.accumulated_month_sum || 0) + adjustmentValue) * 100) / 100;
         if (newSum < 0) newSum = 0;
 
         qr.accumulated_month_sum = newSum;
@@ -438,7 +438,7 @@ router.post('/:id/adjust', async (req, res) => {
         appEmitter.emit('qr_config_changed');
         appEmitter.emit('check_active_qr');
 
-        if (!qr.isUnlimited && parseFloat(qr.accumulated_month_sum) >= parseFloat(qr.limitAmount)) {
+        if (!qr.isUnlimited && Math.round(parseFloat(qr.accumulated_month_sum || 0) * 100) >= Math.round(parseFloat(qr.limitAmount || 0) * 100)) {
             sendQrLimitWebhook(qr);
         }
 
