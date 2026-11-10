@@ -349,10 +349,10 @@ const PaymentModal = ({
                                 <h2 className="text-xl font-bold text-gray-800 mb-4 text-center">Confirmar Pago</h2>
 
                                 {(() => {
-                                    const totalPaid = account?.Payments ? account.Payments.reduce((sum, p) => sum + parseFloat(p.amount), 0) : 0;
-                                    const remaining = account ? Math.max(0, parseFloat(account.total) - totalPaid) : 0;
+                                    const totalPaid = account?.Payments ? Math.round(account.Payments.reduce((sum, p) => sum + parseFloat(p.amount || 0), 0) * 100) / 100 : 0;
+                                    const remaining = account ? Math.max(0, Math.round((parseFloat(account.total || 0) - totalPaid) * 100) / 100) : 0;
                                     const enteredAmount = parseFloat(payAmount) || 0;
-                                    const isPartial = enteredAmount < (remaining - 0.01);
+                                    const isPartial = Math.round(enteredAmount * 100) < Math.round(remaining * 100);
 
                                     return (
                                         <>
@@ -385,7 +385,7 @@ const PaymentModal = ({
                                                         const val = e.target.value;
                                                         setPayAmount(val);
                                                         const enteredVal = parseFloat(val) || 0;
-                                                        if (enteredVal < (remaining - 0.01)) {
+                                                        if (Math.round(enteredVal * 100) < Math.round(remaining * 100)) {
                                                             setIssueInvoice(false);
                                                         }
                                                     }}
@@ -573,17 +573,17 @@ const PaymentModal = ({
                                 
                                 {/* INVOICE OPTIONS */}
                                 {billingConfig?.facturacionElectronica && (() => {
-                                    const totalPaid = account?.Payments ? account.Payments.reduce((sum, p) => sum + parseFloat(p.amount), 0) : 0;
-                                    const accountTotal = account ? parseFloat(account.total) : 0;
-                                    const remaining = account ? Math.max(0, accountTotal - totalPaid) : 0;
+                                    const totalPaid = account?.Payments ? Math.round(account.Payments.reduce((sum, p) => sum + parseFloat(p.amount || 0), 0) * 100) / 100 : 0;
+                                    const accountTotal = account ? parseFloat(account.total || 0) : 0;
+                                    const remaining = account ? Math.max(0, Math.round((accountTotal - totalPaid) * 100) / 100) : 0;
                                     const enteredVal = parseFloat(payAmount) || 0;
-                                    const isPartial = enteredVal < (remaining - 0.01);
+                                    const isPartial = Math.round(enteredVal * 100) < Math.round(remaining * 100);
 
                                     const previousInvoices = account?.Invoices ? account.Invoices.filter(inv => inv.status !== 'anulado') : [];
-                                    const totalInvoiced = previousInvoices.reduce((sum, inv) => sum + parseFloat(inv.total), 0);
-                                    const availableToInvoice = Math.max(0, accountTotal - totalInvoiced);
+                                    const totalInvoiced = Math.round(previousInvoices.reduce((sum, inv) => sum + parseFloat(inv.total || 0), 0) * 100) / 100;
+                                    const availableToInvoice = Math.max(0, Math.round((accountTotal - totalInvoiced) * 100) / 100);
 
-                                    const showInvoiceWarning = issueInvoice && totalInvoiced === 0 && !isPartial && enteredVal < accountTotal;
+                                    const showInvoiceWarning = issueInvoice && totalInvoiced === 0 && !isPartial && Math.round(enteredVal * 100) < Math.round(accountTotal * 100);
                                     const showPreviousInvoicesInfo = issueInvoice && totalInvoiced > 0;
 
                                     return (
@@ -593,7 +593,7 @@ const PaymentModal = ({
                                                     <Info size={14} className="text-amber-500 shrink-0" />
                                                     <span>No se pueden emitir comprobantes para abonos parciales. Pague el saldo restante para facturar la cuenta.</span>
                                                 </div>
-                                            ) : totalInvoiced >= accountTotal ? (
+                                            ) : Math.round(totalInvoiced * 100) >= Math.round(accountTotal * 100) ? (
                                                 <div className="text-xs text-gray-500 font-bold text-center flex items-center justify-center gap-1.5 py-1">
                                                     <Info size={14} className="text-blue-500 shrink-0" />
                                                     <span>La cuenta ya ha sido facturada por completo (S/ {totalInvoiced.toFixed(2)}).</span>
@@ -721,10 +721,10 @@ const PaymentModal = ({
                                 })()}
 
                                 {(() => {
-                                    const totalPaid = account?.Payments ? account.Payments.reduce((sum, p) => sum + parseFloat(p.amount), 0) : 0;
-                                    const remaining = account ? Math.max(0, parseFloat(account.total) - totalPaid) : 0;
+                                    const totalPaid = account?.Payments ? Math.round(account.Payments.reduce((sum, p) => sum + parseFloat(p.amount || 0), 0) * 100) / 100 : 0;
+                                    const remaining = account ? Math.max(0, Math.round((parseFloat(account.total || 0) - totalPaid) * 100) / 100) : 0;
                                     const enteredVal = parseFloat(payAmount) || 0;
-                                    const isAmountInvalid = isNaN(enteredVal) || enteredVal <= 0 || (account && enteredVal > (remaining + 0.01));
+                                    const isAmountInvalid = isNaN(enteredVal) || enteredVal <= 0 || (account && Math.round(enteredVal * 100) > Math.round(remaining * 100));
                                     const isEvidenceMandatory = ['tarjeta', 'yape', 'transferencia'].includes(paymentMethod);
                                     const currentInvoiceValidation = issueInvoice ? validateInvoiceForm({
                                         tipo: invoiceType,
@@ -736,7 +736,7 @@ const PaymentModal = ({
                                     const isInvoiceDataMissing = issueInvoice && !currentInvoiceValidation.isValid;
                                     const isStaffCommentMissing = isStaff && (!clientForm.direccion || !clientForm.direccion.trim());
                                     const isPayDisabled = isProcessingPayment || (isEvidenceMandatory && evidenceFiles.length === 0) || isAmountInvalid || isInvoiceDataMissing || isStaffCommentMissing;
-                                    const isPartial = enteredVal < (remaining - 0.01);
+                                    const isPartial = Math.round(enteredVal * 100) < Math.round(remaining * 100);
 
                                     return (
                                         <>

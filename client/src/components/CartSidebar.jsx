@@ -156,7 +156,7 @@ export default function CartSidebar({
                                 value={clientForm.staffTotal}
                                 onChange={e => {
                                     let val = e.target.value;
-                                    if (val !== '' && accountTotal > 0 && Number(val) > accountTotal) {
+                                    if (val !== '' && accountTotal > 0 && Math.round(Number(val) * 100) > Math.round(accountTotal * 100)) {
                                         val = accountTotal;
                                     }
                                     setClientForm({ ...clientForm, staffTotal: val });

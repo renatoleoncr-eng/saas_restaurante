@@ -211,6 +211,10 @@ export default function AccountsHistoryTab() {
             alert("Ingrese un monto válido mayor a 0.");
             return;
         }
+        if (payAccount.deuda !== undefined && Math.round(Number(payAmount) * 100) > Math.round(Number(payAccount.deuda) * 100)) {
+            alert(`El monto a pagar no puede superar la deuda pendiente de S/ ${Number(payAccount.deuda).toFixed(2)}.`);
+            return;
+        }
         const isEvidenceMandatory = ['tarjeta', 'yape', 'transferencia'].includes(payMethod);
         if (isEvidenceMandatory && payFiles.length === 0) {
             alert("Se requiere subir al menos un comprobante o foto de evidencia.");
@@ -556,7 +560,7 @@ export default function AccountsHistoryTab() {
 
 
                                                     {/* Pay Partial Button */}
-                                                    {(!isComplete || acc.deuda > 0.01) && acc.status !== 'cancelled' && acc.accountType !== 'staff' && (isAdmin || user.role === 'waiter' || user.role === 'cashier') && (
+                                                    {(!isComplete || Math.round(Number(acc.deuda || 0) * 100) > 0) && acc.status !== 'cancelled' && acc.accountType !== 'staff' && (isAdmin || user.role === 'waiter' || user.role === 'cashier') && (
                                                         <button
                                                             onClick={() => openPayModal(acc)}
                                                             className="flex items-center gap-1 px-3 py-1.5 rounded text-sm font-bold bg-green-50 text-green-600 hover:bg-green-100 transition-colors"

@@ -680,9 +680,9 @@ export default function TableControl({ tableId, accountId, onClose, initialShowC
         if (order) {
             const orderPrice = parseFloat(order.priceAtOrder || 0);
             const orderQty = parseFloat(order.quantity || 1);
-            const newTotal = Math.max(0, parseFloat(account.total) - (orderPrice * orderQty));
-            const totalPaid = account.Payments ? account.Payments.reduce((sum, p) => sum + parseFloat(p.amount), 0) : 0;
-            if (newTotal < totalPaid) {
+            const newTotal = Math.max(0, Math.round((parseFloat(account.total || 0) - (orderPrice * orderQty)) * 100) / 100);
+            const totalPaid = account.Payments ? Math.round(account.Payments.reduce((sum, p) => sum + parseFloat(p.amount || 0), 0) * 100) / 100 : 0;
+            if (Math.round(newTotal * 100) < Math.round(totalPaid * 100)) {
                 if (!window.confirm(`⚠️ Advertencia: Esta cuenta tiene abonos registrados (S/ ${totalPaid.toFixed(2)}) que superan el nuevo total de la cuenta (S/ ${newTotal.toFixed(2)}).\n\n¿Estás seguro de que deseas eliminar este pedido de todas formas?`)) {
                     return;
                 }
@@ -712,9 +712,9 @@ export default function TableControl({ tableId, accountId, onClose, initialShowC
         const order = account?.Orders?.find(o => o.id === orderId);
         if (order) {
             const orderPrice = parseFloat(order.priceAtOrder || 0);
-            const newTotal = Math.max(0, parseFloat(account.total) - orderPrice);
-            const totalPaid = account.Payments ? account.Payments.reduce((sum, p) => sum + parseFloat(p.amount), 0) : 0;
-            if (newTotal < totalPaid) {
+            const newTotal = Math.max(0, Math.round((parseFloat(account.total || 0) - orderPrice) * 100) / 100);
+            const totalPaid = account.Payments ? Math.round(account.Payments.reduce((sum, p) => sum + parseFloat(p.amount || 0), 0) * 100) / 100 : 0;
+            if (Math.round(newTotal * 100) < Math.round(totalPaid * 100)) {
                 if (!window.confirm(`⚠️ Advertencia: Esta cuenta tiene abonos registrados (S/ ${totalPaid.toFixed(2)}) que superan el nuevo total de la cuenta (S/ ${newTotal.toFixed(2)}).\n\n¿Estás seguro de que deseas reducir este pedido de todas formas?`)) {
                     return;
                 }
