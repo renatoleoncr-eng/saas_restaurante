@@ -2,6 +2,73 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --surface-app: #f3f4f6;
+  --surface-card: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-muted: #f9fafb;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #9ca3af;
+  --border-subtle: #e5e7eb;
+  --border-strong: #d1d5db;
+  --brand-primary: #2563eb;
+  --brand-primary-hover: #1d4ed8;
+  --brand-soft: #eff6ff;
+  --status-free-bg: #dcfce7;
+  --status-free-text: #15803d;
+  --status-occupied-bg: #dbeafe;
+  --status-occupied-text: #1d4ed8;
+  --status-preparing-bg: #fef3c7;
+  --status-preparing-text: #b45309;
+  --status-ready-bg: #d1fae5;
+  --status-ready-text: #065f46;
+  --status-alert-bg: #fee2e2;
+  --status-alert-text: #b91c1c;
+}
+
+html.dark {
+  --surface-app: #0f172a;
+  --surface-card: #1e293b;
+  --surface-elevated: #334155;
+  --surface-muted: #1e293b;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #64748b;
+  --border-subtle: #334155;
+  --border-strong: #475569;
+  --brand-primary: #3b82f6;
+  --brand-primary-hover: #60a5fa;
+  --brand-soft: #1e3a8a;
+  --status-free-bg: #14532d;
+  --status-free-text: #86efac;
+  --status-occupied-bg: #1e3a8a;
+  --status-occupied-text: #93c5fd;
+  --status-preparing-bg: #78350f;
+  --status-preparing-text: #fde68a;
+  --status-ready-bg: #064e3b;
+  --status-ready-text: #a7f3d0;
+  --status-alert-bg: #7f1d1d;
+  --status-alert-text: #fca5a5;
+}
+
+/* Clases de alcance controlado para componentes del sistema de diseño */
+.ds-card {
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+}
+
+.ds-input {
+  background-color: var(--surface-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+
+.ds-label {
+  color: var(--text-secondary);
+}
+
 html, body, #root {
     height: 100%;
     margin: 0;
