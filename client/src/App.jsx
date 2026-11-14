@@ -1,6 +1,7 @@
 import React from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { RestaurantProvider, useRestaurant } from './contexts/RestaurantContext'
+import { ThemeProvider } from './contexts/ThemeContext'
 import Dashboard from './views/Dashboard'
 import Login from './views/Login'
 import Landing from './views/Landing'
@@ -74,7 +75,9 @@ function App() {
     return (
         <ErrorBoundary>
             <RestaurantProvider>
-                <AppRoutes />
+                <ThemeProvider>
+                    <AppRoutes />
+                </ThemeProvider>
             </RestaurantProvider>
         </ErrorBoundary>
     )
