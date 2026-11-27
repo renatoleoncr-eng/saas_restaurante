@@ -66,6 +66,15 @@ export default function PasswordChangeModal({ targetUser, onClose }) {
             size="sm"
         >
             <form onSubmit={handleSubmit} className="space-y-4">
+                <input
+                    type="text"
+                    autoComplete="username"
+                    value={targetUser?.username || ''}
+                    readOnly
+                    hidden
+                    aria-hidden="true"
+                    tabIndex={-1}
+                />
                 {error && (
                     <div className="bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/50 p-3 rounded text-sm border border-red-200">
                         {error}
@@ -84,6 +93,7 @@ export default function PasswordChangeModal({ targetUser, onClose }) {
                         <input
                             type="password"
                             maxLength={100}
+                            autoComplete="current-password"
                             className="w-full border dark:border-slate-700 rounded p-2 text-sm bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500"
                             value={currentPassword}
                             onChange={e => setCurrentPassword(e.target.value)}
@@ -103,6 +113,7 @@ export default function PasswordChangeModal({ targetUser, onClose }) {
                     <input
                         type="password"
                         maxLength={100}
+                        autoComplete="new-password"
                         className="w-full border dark:border-slate-700 rounded p-2 text-sm bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500"
                         value={newPassword}
                         onChange={e => setNewPassword(e.target.value)}
@@ -120,6 +131,7 @@ export default function PasswordChangeModal({ targetUser, onClose }) {
                     <input
                         type="password"
                         maxLength={100}
+                        autoComplete="new-password"
                         className="w-full border dark:border-slate-700 rounded p-2 text-sm bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500"
                         value={confirmPassword}
                         onChange={e => setConfirmPassword(e.target.value)}

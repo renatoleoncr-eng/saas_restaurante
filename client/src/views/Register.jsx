@@ -311,6 +311,7 @@ export default function Register() {
                                             value={ownerName}
                                             onChange={(e) => setOwnerName(e.target.value)}
                                             maxLength={100}
+                                            autoComplete="name"
                                             className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:outline-none focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/20 transition-all"
                                             placeholder="Tu nombre completo"
                                             autoFocus
@@ -332,6 +333,7 @@ export default function Register() {
                                                 value={username}
                                                 onChange={handleUsernameChange}
                                                 maxLength={20}
+                                                autoComplete="username"
                                                 className={`w-full pl-10 pr-4 py-3 bg-white/5 border rounded-xl text-white placeholder-white/30 focus:outline-none focus:ring-2 transition-all ${
                                                     usernameError ? 'border-red-500/40 focus:border-red-500/50 focus:ring-red-500/20' :
                                                     (username.length >= 3 && !usernameError) ? 'border-green-500/40 focus:border-green-500/50 focus:ring-green-500/20' :
@@ -360,6 +362,7 @@ export default function Register() {
                                             value={password}
                                             onChange={(e) => setPassword(e.target.value)}
                                             maxLength={100}
+                                            autoComplete="new-password"
                                             className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:outline-none focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/20 transition-all"
                                             placeholder="Mínimo 6 caracteres"
                                             required
@@ -391,6 +394,7 @@ export default function Register() {
                                             value={email}
                                             onChange={(e) => setEmail(e.target.value)}
                                             maxLength={100}
+                                            autoComplete="email"
                                             className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:outline-none focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/20 transition-all"
                                             placeholder="tu@email.com"
                                             required
@@ -413,6 +417,7 @@ export default function Register() {
                                                 value={phone}
                                                 onChange={handlePhoneChange}
                                                 maxLength={9}
+                                                autoComplete="tel"
                                                 className="flex-1 px-4 py-3 bg-white/5 border border-white/10 rounded-r-xl text-white placeholder-white/30 focus:outline-none focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/20 transition-all"
                                                 placeholder="999 999 999"
                                                 required
