@@ -288,6 +288,9 @@ const InvoiceManagementModal = ({ account, onClose, onRefresh, initialTab = null
 
     // Grouping logic for the sidebar
     const groupedItems = useMemo(() => {
+        if (typeof Object.groupBy === 'function') {
+            return Object.groupBy(pendingItems, item => item.group);
+        }
         const groups = {};
         pendingItems.forEach(item => {
             if (!groups[item.group]) groups[item.group] = [];

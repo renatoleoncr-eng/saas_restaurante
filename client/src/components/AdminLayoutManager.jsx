@@ -292,7 +292,7 @@ export default function AdminLayoutManager({ onGoToSection }) {
 
                             {/* UNIFIED GRID VIEW: Tables as Chips (Mobile and Desktop) */}
                             <div className="flex flex-wrap gap-4 mb-4 justify-start">
-                                {area.Tables && [...area.Tables].sort((a, b) => (parseInt(a.number) || 0) - (parseInt(b.number) || 0)).map(table => {
+                                {area.Tables && (area.Tables.toSorted ? area.Tables.toSorted((a, b) => (parseInt(a.number) || 0) - (parseInt(b.number) || 0)) : [...area.Tables].sort((a, b) => (parseInt(a.number) || 0) - (parseInt(b.number) || 0))).map(table => {
                                     const isReserved = false;
                                     const status = table.status;
                                     return (
