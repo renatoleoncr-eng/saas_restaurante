@@ -37,8 +37,10 @@ export const ThemeProvider = ({ children }) => {
 
         if (theme === 'dark') {
             document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
         } else {
             document.documentElement.classList.remove('dark');
+            document.documentElement.style.colorScheme = 'light';
         }
     }, [theme]);
 
