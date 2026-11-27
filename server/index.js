@@ -21,7 +21,7 @@ if (missingEnv.length > 0) {
 }
 
 const syncDB = require('./sync');
-const { Tenant } = require('./models');
+const { sequelize, Tenant } = require('./models');
 
 // Middleware
 const { tenantMiddleware, requireTenant } = require('./middleware/tenant.middleware');
@@ -209,6 +209,38 @@ app.use(express.json());
 // Share io instance
 app.set('io', io);
 
+// Deep Health & Observability Probe (registrado antes de tenantMiddleware para funcionar incluso si MySQL cae)
+app.get('/api/health', async (req, res) => {
+    const memory = process.memoryUsage();
+    const memMb = {
+        rss: `${Math.round(memory.rss / 1024 / 1024)}MB`,
+        heapUsed: `${Math.round(memory.heapUsed / 1024 / 1024)}MB`,
+        heapTotal: `${Math.round(memory.heapTotal / 1024 / 1024)}MB`
+    };
+
+    try {
+        await sequelize.authenticate();
+        return res.status(200).json({
+            status: 'ok',
+            service: 'Gestion Restaurante SaaS',
+            uptime: `${Math.round(process.uptime())}s`,
+            database: 'connected',
+            memory: memMb,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        console.error('[HealthCheck] Error de conexión a base de datos:', error.message);
+        return res.status(503).json({
+            status: 'degraded',
+            service: 'Gestion Restaurante SaaS',
+            uptime: `${Math.round(process.uptime())}s`,
+            database: 'disconnected',
+            memory: memMb,
+            timestamp: new Date().toISOString()
+        });
+    }
+});
+
 // =============================================
 // GLOBAL MIDDLEWARE: Tenant Resolution
 // =============================================
@@ -345,7 +377,7 @@ app.use('/api', authRoutes);                          // POST /api/login, POST /
 app.use('/api/tenants', tenantRoutes);                // POST /api/tenants/register, GET /api/tenants/check-slug/:slug
 app.use('/api/superadmin', superadminRoutes);         // POST /api/superadmin/login, tenant management (no requireTenant)
 
-app.get('/api/health', (req, res) => res.json({ status: 'ok', service: 'Gestion Restaurante SaaS' }));
+
 
 // =============================================
 // DESCARGAS PÚBLICAS DEL AGENTE (sin auth, sin tenant — compatible con nuevas y viejas URLs del instalador)
