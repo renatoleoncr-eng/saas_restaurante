@@ -1251,7 +1251,7 @@ const BillingConfigModal = ({ onClose }) => {
                                                     placeholder="Buscar por DNI/RUC..."
                                                     value={newInvoice.clienteDocumento}
                                                     onChange={(e) => handleDocumentoChange(e.target.value)}
-                                                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearchClient(); }}
+                                                    onKeyDown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') handleSearchClient(); }}
                                                 />
                                                 <button 
                                                     type="button"
