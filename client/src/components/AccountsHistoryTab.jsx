@@ -624,7 +624,7 @@ export default function AccountsHistoryTab() {
                                         value={editDni}
                                         onChange={(e) => setEditDni(e.target.value)}
                                         placeholder="Ingrese DNI o RUC"
-                                        onKeyDown={(e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') searchClientData(); }}
+                                        onKeyDown={(e) => { if (e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') searchClientData(); }}
                                         autoFocus
                                     />
                                     <button 

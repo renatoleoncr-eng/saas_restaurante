@@ -315,7 +315,7 @@ export default function RecipeModal({ product, onClose, apiBase = '/api/stock', 
                                                         value={forms[sectionName]?.quantity || ''}
                                                         onChange={e => updateForm(sectionName, 'quantity', e.target.value)}
                                                         onKeyDown={(e) => {
-                                                            if (e.isComposing || e.keyCode === 229) return;
+                                                            if (e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229) return;
 if (e.key === 'Enter') addIngredient(section);
                                                         }}
                                                     />
