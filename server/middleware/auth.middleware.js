@@ -33,7 +33,7 @@ async function authMiddleware(req, res, next) {
             return res.status(403).json({ error: 'No tienes acceso a este restaurante' });
         }
 
-        req.user = decoded;
+        req.user = { ...decoded, role: user.role };
         next();
     } catch (err) {
         if (err.name === 'TokenExpiredError') {

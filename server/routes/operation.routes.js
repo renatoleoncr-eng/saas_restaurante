@@ -12,6 +12,9 @@ const {
   cleanString,
   cleanOptionalString
 } = require('../utils/sanitize');
+const {
+  requireRole
+} = require('../middleware/auth.middleware');
 
 const isHappyHourActive = (startStr, endStr) => {
   if (!startStr || !endStr) return false;
@@ -1728,7 +1731,7 @@ router.post('/orders', async (req, res) => {
           quantity: item.quantity || 1,
           notes: item.notes || item.name || 'Combo',
           presentation: item.presentation || item.comboName || null,
-          status: 'served',
+          status: 'pending',
           priceAtOrder: finalComboPrice,
           priceAtOrderAtCreation: originalComboPrice,
           subItemsData: item.subItems ? JSON.stringify(item.subItems) : null,
@@ -1828,8 +1831,8 @@ router.post('/orders', async (req, res) => {
       item.productName = product.name;
       console.log(`[Orders] Found Product: ${product.name} | Price: ${product.price} | Type: ${product.type}`);
 
-      // Determine status: ALWAYS 'served' now
-      const initialStatus = 'served';
+      // Determine status: 'served' only for 'other'/'otro', otherwise 'pending' for KDS
+      const initialStatus = (product.type === 'other' || product.type === 'otro') ? 'served' : 'pending';
 
       // Determine standard resolved price
       let originalResolvedPrice = parseFloat(product.price);
@@ -2319,40 +2322,136 @@ router.put('/orders/:id/decrement', async (req, res) => {
 
 // --- KITCHEN / OPERATIONS ---
 
-// Get All Active Orders (grouped by Account)
-// Returns accounts that have orders not 'served' yet
-router.get('/orders/pending', async (req, res) => {
+// Get All Pending/Active KDS Orders (cocina & barra)
+router.get('/orders/pending', requireRole('admin', 'cocina/barra'), async (req, res) => {
   try {
+    const {
+      Op
+    } = require('sequelize');
     const {
       Account,
       Order,
       Product,
       Table,
       Area,
-      Op
+      User
     } = getModels();
-    const accounts = await Account.findAll({
+    const orders = await Order.findAll({
       where: {
-        status: 'open',
-        TenantId: req.tenant.id
+        TenantId: req.tenant.id,
+        status: {
+          [Op.in]: ['pending', 'preparing', 'ready']
+        }
       },
       include: [{
-        model: Order,
+        model: Account,
+        required: true,
         where: {
           status: {
-            [Op.not]: 'served'
-          } // Only show pending/ready/preparing
+            [Op.ne]: 'cancelled'
+          },
+          TenantId: req.tenant.id
         },
-        required: true,
-        // Only accounts with active orders
-        include: [Product]
+        attributes: ['id', 'status', 'accountType', 'TableId'],
+        include: [{
+          model: Table,
+          paranoid: false,
+          attributes: ['id', 'number'],
+          include: [{
+            model: Area,
+            attributes: ['id', 'name']
+          }]
+        }]
       }, {
-        model: Table,
-        include: [Area]
+        model: Product,
+        required: false,
+        paranoid: false,
+        attributes: ['id', 'name', 'type']
+      }, {
+        model: User,
+        required: false,
+        attributes: ['id', 'displayName', 'username']
       }],
-      order: [['createdAt', 'ASC']]
+      order: [['createdAt', 'ASC'], ['id', 'ASC']]
     });
-    res.json(accounts);
+
+    const items = [];
+    for (const order of orders) {
+      if (order.ProductId !== null && order.Product && (order.Product.type === 'other' || order.Product.type === 'otro')) {
+        continue;
+      }
+
+      let station = null;
+      if (order.ProductId === null || !order.Product) {
+        station = 'barra';
+      } else if (['dish', 'menu', 'daily_entry', 'daily_main'].includes(order.Product.type)) {
+        station = 'cocina';
+      } else if (order.Product.type === 'drink') {
+        station = 'barra';
+      } else {
+        continue;
+      }
+
+      let subItems = [];
+      try {
+        const parsed = order.subItemsData ? JSON.parse(order.subItemsData) : [];
+        subItems = Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        subItems = [];
+      }
+
+      const productName = order.Product
+        ? order.Product.name
+        : (order.notes || order.presentation || 'Promoción / Combo');
+      const productType = order.Product ? order.Product.type : 'combo';
+      const table = order.Account?.Table
+        ? {
+            id: order.Account.Table.id,
+            number: order.Account.Table.number,
+            area: order.Account.Table.Area
+              ? {
+                  id: order.Account.Table.Area.id,
+                  name: order.Account.Table.Area.name
+                }
+              : null
+          }
+        : null;
+      const waiterName = order.User
+        ? (order.User.displayName || order.User.username)
+        : null;
+
+      items.push({
+        id: order.id,
+        accountId: order.AccountId,
+        accountStatus: order.Account.status,
+        accountType: order.Account.accountType,
+        tableId: order.Account.TableId,
+        table,
+        productId: order.ProductId,
+        productName,
+        productType,
+        station,
+        quantity: order.quantity,
+        presentation: order.presentation || null,
+        notes: order.notes || null,
+        subItems,
+        status: order.status,
+        waiterName,
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt
+      });
+    }
+
+    const cocina = items.filter(i => i.station === 'cocina').length;
+    const barra = items.filter(i => i.station === 'barra').length;
+    res.json({
+      items,
+      counts: {
+        cocina,
+        barra,
+        total: items.length
+      }
+    });
   } catch (err) {
     res.status(500).json({
       error: err.message
@@ -2361,37 +2460,76 @@ router.get('/orders/pending', async (req, res) => {
 });
 
 // Update Order Status
-router.put('/orders/:id/status', async (req, res) => {
+router.put('/orders/:id/status', requireRole('admin', 'cocina/barra'), async (req, res) => {
   try {
-    const {
-      id
-    } = req.params;
+    const ALLOWED_STATUSES = ['pending', 'preparing', 'ready', 'served'];
     const {
       status
-    } = req.body;
+    } = req.body || {};
+    if (!status || typeof status !== 'string' || !ALLOWED_STATUSES.includes(status)) {
+      return res.status(400).json({
+        error: 'Estado inválido'
+      });
+    }
+
+    const orderId = Number(req.params.id);
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(404).json({
+        error: 'Pedido no encontrado'
+      });
+    }
+
     const {
-      Order
+      Order,
+      Account
     } = getModels();
     const order = await Order.findOne({
       where: {
-        id,
+        id: orderId,
         TenantId: req.tenant.id
-      }
+      },
+      include: [{
+        model: Account,
+        attributes: ['id', 'status']
+      }]
     });
-    if (!order) return res.status(404).json({
-      error: 'Pedido no encontrado'
-    });
+    if (!order) {
+      return res.status(404).json({
+        error: 'Pedido no encontrado'
+      });
+    }
+    if (order.status === 'cancelled' || order.Account?.status === 'cancelled') {
+      return res.status(400).json({
+        error: 'No se puede actualizar un pedido o cuenta anulada'
+      });
+    }
+
+    const prevStatus = order.status;
     order.status = status;
     await order.save();
 
-    // Notify Socket
-    const io = req.app.get('io');
-    io.to("tenant_" + req.tenant.id).emit('order_updated', {
-      orderId: id,
-      status,
+    await logAction(req, 'UPDATE_ORDER_STATUS', 'Order', order.id, {
+      from: prevStatus,
+      to: status,
       accountId: order.AccountId
     });
-    res.json(order);
+
+    // Notify Socket
+    const io = req.app.get('io');
+    if (io) {
+      io.to("tenant_" + req.tenant.id).emit('order_updated', {
+        orderId: order.id,
+        status: order.status,
+        accountId: order.AccountId
+      });
+    }
+
+    res.json({
+      id: order.id,
+      accountId: order.AccountId,
+      status: order.status,
+      updatedAt: order.updatedAt
+    });
   } catch (err) {
     res.status(500).json({
       error: err.message

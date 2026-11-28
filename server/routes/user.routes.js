@@ -4,8 +4,12 @@ const bcrypt = require('bcryptjs');
 const { User } = require('../models');
 const { logAction } = require('../utils/audit');
 const { cleanString, cleanOptionalString } = require('../utils/sanitize');
+const { requireRole } = require('../middleware/auth.middleware');
+
+const VALID_ROLES = ['admin', 'waiter', 'cocina/barra', 'cashier'];
 
 // GET ALL USERS (Admin) — scoped to tenant
+// NOTE: lectura abierta a usuarios autenticados del tenant (QrManagement la usa para meseros/cajeros)
 router.get('/users', async (req, res) => {
     try {
         const users = await User.findAll({
@@ -19,10 +23,15 @@ router.get('/users', async (req, res) => {
 });
 
 // CREATE USER (Admin) — scoped to tenant
-router.post('/users', async (req, res) => {
+router.post('/users', requireRole('admin'), async (req, res) => {
     try {
         const { username, password, displayName, role, pin, requirePinPrompt } = req.body;
         const tenantId = req.tenant.id;
+
+        const resolvedRole = role !== undefined ? role : 'waiter';
+        if (!VALID_ROLES.includes(resolvedRole)) {
+            return res.status(400).json({ error: 'Rol inválido' });
+        }
 
         const cleanUsername = cleanString(username, 50);
         const cleanDisplayName = cleanString(displayName || 'Staff', 50);
@@ -42,13 +51,13 @@ router.post('/users', async (req, res) => {
             username: cleanUsername,
             password,
             displayName: cleanDisplayName,
-            role,
+            role: resolvedRole,
             pin: cleanPin,
             requirePinPrompt: requirePinPrompt || false,
             TenantId: tenantId
         });
 
-        await logAction(req, 'CREATE_USER', 'User', newUser.id, { username, role });
+        await logAction(req, 'CREATE_USER', 'User', newUser.id, { username, role: resolvedRole });
 
         res.json(newUser);
     } catch (err) {
@@ -57,10 +66,15 @@ router.post('/users', async (req, res) => {
 });
 
 // UPDATE USER (Admin) — scoped to tenant
-router.put('/users/:id', async (req, res) => {
+router.put('/users/:id', requireRole('admin'), async (req, res) => {
     try {
         const { displayName, role, pin, requirePinPrompt } = req.body;
         const tenantId = req.tenant.id;
+
+        if (role !== undefined && !VALID_ROLES.includes(role)) {
+            return res.status(400).json({ error: 'Rol inválido' });
+        }
+
         const user = await User.findOne({ where: { id: req.params.id, TenantId: tenantId } });
         if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
 
@@ -86,7 +100,7 @@ router.put('/users/:id', async (req, res) => {
 });
 
 // DELETE USER (deactivate) — scoped to tenant
-router.delete('/users/:id', async (req, res) => {
+router.delete('/users/:id', requireRole('admin'), async (req, res) => {
     try {
         const tenantId = req.tenant.id;
         const user = await User.findOne({ where: { id: req.params.id, TenantId: tenantId } });
@@ -101,7 +115,7 @@ router.delete('/users/:id', async (req, res) => {
 });
 
 // REACTIVATE USER (Admin) — scoped to tenant
-router.put('/users/:id/reactivate', async (req, res) => {
+router.put('/users/:id/reactivate', requireRole('admin'), async (req, res) => {
     try {
         const tenantId = req.tenant.id;
         const user = await User.findOne({ where: { id: req.params.id, TenantId: tenantId } });

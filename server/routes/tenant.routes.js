@@ -234,7 +234,7 @@ router.get('/info', async (req, res) => {
         // Backwards compatibility for legacy tenants: if onboarding is false, check if they have sessions
         let onboardingCompleted = req.tenant.onboardingCompleted || false;
         if (!onboardingCompleted) {
-            const sessionCount = await models.Session.count({ where: { TenantId: req.tenant.id } });
+            const sessionCount = await models.CashSession.count({ where: { TenantId: req.tenant.id } });
             if (sessionCount > 0) {
                 onboardingCompleted = true;
                 // Update DB so we don't have to check next time

@@ -161,6 +161,7 @@ async function createDbIndexes() {
         { name: 'idx_recipes_ingredientid', table: 'Recipes', columns: 'IngredientId' },
         { name: 'idx_orders_accountid', table: 'Orders', columns: 'AccountId' },
         { name: 'idx_orders_productid', table: 'Orders', columns: 'ProductId' },
+        { name: 'idx_orders_tenant_status', table: 'Orders', columns: 'TenantId, status' },
         { name: 'idx_accounts_createdat', table: 'Accounts', columns: 'createdAt' },
         { name: 'idx_accounts_status', table: 'Accounts', columns: 'status' },
         { name: 'idx_payments_createdat', table: 'Payments', columns: 'createdAt' },
@@ -171,10 +172,11 @@ async function createDbIndexes() {
     ];
 
     for (const idx of indexes) {
+        const formattedCols = idx.columns.split(',').map(c => `\`${c.trim()}\``).join(', ');
         try {
             if (isMySQL) {
                 try {
-                    await sequelize.query(`ALTER TABLE \`${idx.table}\` ADD INDEX \`${idx.name}\` (\`${idx.columns}\`);`);
+                    await sequelize.query(`ALTER TABLE \`${idx.table}\` ADD INDEX \`${idx.name}\` (${formattedCols});`);
                     console.log(`[Index] Created index ${idx.name} on ${idx.table} (MySQL)`);
                 } catch (mysqlErr) {
                     if (mysqlErr.original && mysqlErr.original.errno === 1061) {
@@ -184,7 +186,7 @@ async function createDbIndexes() {
                     }
                 }
             } else {
-                await sequelize.query(`CREATE INDEX IF NOT EXISTS \`${idx.name}\` ON \`${idx.table}\` (\`${idx.columns}\`);`);
+                await sequelize.query(`CREATE INDEX IF NOT EXISTS \`${idx.name}\` ON \`${idx.table}\` (${formattedCols});`);
                 console.log(`[Index] Created/Verified index ${idx.name} on ${idx.table} (SQLite)`);
             }
         } catch (e) {
@@ -216,6 +218,33 @@ const syncDB = async () => {
                 }
             } catch (err) {
                 console.error("Note: Setting PK migration skipped or failed (might already be migrated):", err.message);
+            }
+        }
+
+        // PRE-SYNC MIGRATION FOR USERS.ROLE ('kitchen' -> 'cocina/barra')
+        if (isMySQL) {
+            try {
+                const [roleCols] = await sequelize.query("SHOW COLUMNS FROM Users LIKE 'role'");
+                if (roleCols.length > 0) {
+                    const colType = String(roleCols[0].Type || '');
+                    if (colType.includes("'kitchen'") || !colType.includes("'cocina/barra'")) {
+                        console.log("Migrating Users.role ENUM ('kitchen' -> 'cocina/barra')...");
+                        await sequelize.query("ALTER TABLE Users MODIFY COLUMN role ENUM('admin', 'waiter', 'kitchen', 'cocina/barra', 'cashier') NULL DEFAULT 'waiter';");
+                        await sequelize.query("UPDATE Users SET role = 'cocina/barra' WHERE role = 'kitchen';");
+                        await sequelize.query("ALTER TABLE Users MODIFY COLUMN role ENUM('admin', 'waiter', 'cocina/barra', 'cashier') NULL DEFAULT 'waiter';");
+                    }
+                }
+            } catch (err) {
+                console.error("Note: Users.role MySQL migration skipped:", err.message);
+            }
+        } else {
+            try {
+                const [tables] = await sequelize.query("SELECT name FROM sqlite_master WHERE type='table' AND name='Users';");
+                if (tables.length > 0) {
+                    await sequelize.query("UPDATE Users SET role = 'cocina/barra' WHERE role = 'kitchen';");
+                }
+            } catch (err) {
+                console.error("Note: Users.role SQLite migration skipped:", err.message);
             }
         }
         
@@ -362,7 +391,7 @@ const syncDB = async () => {
             await UserModel.bulkCreate([
                 { username: 'admin', password: hashedPass, role: 'admin', displayName: 'Administrador', TenantId: defaultTenant.id },
                 { username: 'mesero', password: hashedPass, role: 'waiter', displayName: 'Mesero 1', TenantId: defaultTenant.id },
-                { username: 'cocina', password: hashedPass, role: 'kitchen', displayName: 'Jefe Cocina', TenantId: defaultTenant.id },
+                { username: 'cocina', password: hashedPass, role: 'cocina/barra', displayName: 'Jefe Cocina', TenantId: defaultTenant.id },
                 { username: 'caja', password: hashedPass, role: 'cashier', displayName: 'Cajero Principal', TenantId: defaultTenant.id }
             ]);
             console.log('Default users created with bcrypt hashed passwords (admin/123, mesero/123, cocina/123, caja/123).');

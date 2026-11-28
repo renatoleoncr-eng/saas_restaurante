@@ -13,16 +13,19 @@ import BillingConfigModal from '../components/BillingConfigModal';
 import QrManagement from './QrManagement';
 import AuditLogView from '../components/AuditLogView';
 import PerformanceDashboard from './PerformanceDashboard';
+import CocinaBarraView from './CocinaBarraView';
 import { 
     LogOut, LayoutGrid, Utensils, Package, ChevronLeft, ChevronRight, 
     Users, User, ChevronUp, Key, TrendingUp, FileText, Wine, CreditCard, Settings,
-    Tv, Menu, ClipboardList, BarChart3
+    Tv, Menu, ClipboardList, BarChart3, ChefHat
 } from 'lucide-react';
 
 export default function Dashboard() {
     const { user, logout, config, tenantInfo, isModuleEnabled } = useRestaurant();
     const navigate = useNavigate();
+    const isKitchenBarRole = user?.role === 'cocina/barra' || user?.role === 'kitchen';
     const [currentView, setCurrentView] = useState(() => {
+        if (isKitchenBarRole) return 'cocina_barra';
         const saved = localStorage.getItem('lastView') || 'main';
         // Migrate old 'stock' view to 'carta'
         if (saved === 'stock') return 'carta';
@@ -33,7 +36,7 @@ export default function Dashboard() {
         localStorage.setItem('lastView', currentView);
     }, [currentView]);
 
-    // Inactivity timeout: Return to main (Salón) if app was in background for > 30 mins
+    // Inactivity timeout: Return to main (Salón) or cocina_barra if app was in background for > 30 mins
     useEffect(() => {
         const INACTIVITY_LIMIT = 30 * 60 * 1000; // 30 minutes in ms
 
@@ -42,7 +45,7 @@ export default function Dashboard() {
             if (lastTime) {
                 const elapsed = Date.now() - parseInt(lastTime, 10);
                 if (elapsed > INACTIVITY_LIMIT) {
-                    setCurrentView('main');
+                    setCurrentView(isKitchenBarRole ? 'cocina_barra' : 'main');
                 }
             }
         };
@@ -69,14 +72,15 @@ export default function Dashboard() {
             document.removeEventListener('visibilitychange', handleVisibilityChange);
             window.removeEventListener('beforeunload', handleBeforeUnload);
         };
-    }, []);
+    }, [user?.role, isKitchenBarRole]);
 
     // Role-based and module-based view protection
     useEffect(() => {
         const restrictedViews = {
-            waiter: ['drink_promos', 'audit', 'performance'],
-            cashier: ['drink_promos', 'audit', 'performance'], 
-            kitchen: ['carta', 'insumos', 'menu', 'reports', 'drink_promos', 'qr_management', 'audit', 'performance']
+            waiter: ['drink_promos', 'audit', 'performance', 'cocina_barra'],
+            cashier: ['drink_promos', 'audit', 'performance', 'cocina_barra'],
+            'cocina/barra': ['main', 'carta', 'insumos', 'menu', 'reports', 'accounts', 'drink_promos', 'qr_management', 'audit', 'performance'],
+            kitchen: ['main', 'carta', 'insumos', 'menu', 'reports', 'accounts', 'drink_promos', 'qr_management', 'audit', 'performance']
         };
 
         // Module-gated views: redirect if module is disabled
@@ -86,6 +90,9 @@ export default function Dashboard() {
         };
 
         let shouldRedirect = false;
+        if (isKitchenBarRole && currentView !== 'cocina_barra') {
+            shouldRedirect = true;
+        }
         if (user && restrictedViews[user.role]?.includes(currentView)) {
             shouldRedirect = true;
         }
@@ -93,10 +100,11 @@ export default function Dashboard() {
             shouldRedirect = true;
         }
         if (shouldRedirect) {
-            console.warn(`View ${currentView} is restricted or disabled. Redirecting to main.`);
-            setCurrentView('main');
+            const fallbackView = isKitchenBarRole ? 'cocina_barra' : 'main';
+            console.warn(`View ${currentView} is restricted or disabled. Redirecting to ${fallbackView}.`);
+            setCurrentView(fallbackView);
         }
-    }, [currentView, user.role, isModuleEnabled]);
+    }, [currentView, user?.role, isKitchenBarRole, isModuleEnabled]);
 
     const [isCollapsed, setIsCollapsed] = useState(true);
     const [isLocked, setIsLocked] = useState(false);
@@ -175,6 +183,12 @@ export default function Dashboard() {
     };
 
     const renderContent = () => {
+        if (isKitchenBarRole) {
+            return <CocinaBarraView />;
+        }
+        if (currentView === 'cocina_barra' && ['admin', 'cocina/barra', 'kitchen'].includes(user?.role)) {
+            return <CocinaBarraView />;
+        }
         if (currentView === 'carta') {
             return <StockDashboard key="carta" readOnly={user.role !== 'admin'} user={user} viewMode="carta" />;
         }
@@ -206,8 +220,9 @@ export default function Dashboard() {
             case 'waiter':
             case 'cashier':
                 return <WaiterMap onGoToSection={setCurrentView} />;
+            case 'cocina/barra':
             case 'kitchen':
-                return <div className="p-8 text-center text-gray-500">Vista de Cocina Deshabilitada</div>;
+                return <CocinaBarraView />;
             default:
                 return <div>Rol desconocido</div>;
         }
@@ -346,14 +361,29 @@ export default function Dashboard() {
                     </div>
 
                     <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-                        <button
-                            onClick={() => { setCurrentView('main'); if (window.innerWidth < 768) setIsCollapsed(true); }}
-                            title="Panel Principal"
-                            className={`w-full text-left px-4 py-3 rounded-lg font-medium transition-colors flex items-center gap-3 ${currentView === 'main' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50'} ${isCollapsed ? 'justify-center px-0' : ''}`}
-                        >
-                            <LayoutGrid size={20} />
-                            {!isCollapsed && <span>Salon</span>}
-                        </button>
+                        {!isKitchenBarRole && (
+                            <button
+                                onClick={() => { setCurrentView('main'); if (window.innerWidth < 768) setIsCollapsed(true); }}
+                                title="Panel Principal"
+                                className={`w-full text-left px-4 py-3 rounded-lg font-medium transition-colors flex items-center gap-3 ${currentView === 'main' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50'} ${isCollapsed ? 'justify-center px-0' : ''}`}
+                            >
+                                <LayoutGrid size={20} />
+                                {!isCollapsed && <span>Salon</span>}
+                            </button>
+                        )}
+
+                        {['admin', 'cocina/barra'].includes(user?.role) && (
+                            <button
+                                type="button"
+                                onClick={() => { setCurrentView('cocina_barra'); if (window.innerWidth < 768) setIsCollapsed(true); }}
+                                title="cocina/barra"
+                                aria-label="cocina/barra"
+                                className={`w-full text-left px-4 py-3 rounded-lg font-medium transition-colors flex items-center gap-3 ${currentView === 'cocina_barra' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50'} ${isCollapsed ? 'justify-center px-0' : ''}`}
+                            >
+                                <ChefHat size={20} />
+                                {!isCollapsed && <span>cocina/barra</span>}
+                            </button>
+                        )}
 
                         {/* ... (rest of nav items remain same, just ensure they hide icon if collapsed on mobile? No, icons should start hidden if we want "Solo ver la flecha") 
                         Wait, if sidebar width is 0, nav items are hidden by default overflow behavior? 
@@ -523,7 +553,8 @@ export default function Dashboard() {
                         <Menu size={24} />
                     </button>
                     <span className="font-bold text-gray-800 capitalize text-sm">
-                        {currentView === 'main' ? 'Salón' :
+                        {currentView === 'cocina_barra' ? 'cocina/barra' :
+                         currentView === 'main' ? 'Salón' :
                          currentView === 'menu' ? 'Menú' :
                          currentView === 'carta' ? 'Carta' :
                          currentView === 'insumos' ? 'Inventario' :

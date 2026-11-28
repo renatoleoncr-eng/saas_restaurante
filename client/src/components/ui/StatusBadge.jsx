@@ -11,11 +11,12 @@ const STATUS_MAP = {
     open: { label: 'Abierta', bg: 'bg-blue-50 dark:bg-blue-950/40', text: 'text-blue-700 dark:text-blue-300', border: 'border-blue-200 dark:border-blue-800', dot: 'bg-blue-500' },
 
     // Cocina / En preparación / Pendiente
-    preparing: { label: 'En Preparación', bg: 'bg-amber-50 dark:bg-amber-950/40', text: 'text-amber-700 dark:text-amber-300', border: 'border-amber-200 dark:border-amber-800', dot: 'bg-amber-500' },
-    pending: { label: 'Pendiente', bg: 'bg-amber-50 dark:bg-amber-950/40', text: 'text-amber-700 dark:text-amber-300', border: 'border-amber-200 dark:border-amber-800', dot: 'bg-amber-500' },
+    pending: { label: 'Pendiente', bg: 'bg-orange-50 dark:bg-orange-950/40', text: 'text-orange-700 dark:text-orange-300', border: 'border-orange-200 dark:border-orange-800', dot: 'bg-orange-500' },
+    preparing: { label: 'En preparación', bg: 'bg-[var(--status-preparing-bg)]', text: 'text-[var(--status-preparing-text)]', border: 'border-amber-300 dark:border-amber-700', dot: 'bg-amber-500' },
 
-    // Listo / Pagado
-    ready: { label: 'Listo', bg: 'bg-teal-50 dark:bg-teal-950/40', text: 'text-teal-700 dark:text-teal-300', border: 'border-teal-200 dark:border-teal-800', dot: 'bg-teal-500' },
+    // Listo / Entregado / Pagado
+    ready: { label: 'Listo', bg: 'bg-[var(--status-ready-bg)]', text: 'text-[var(--status-ready-text)]', border: 'border-emerald-300 dark:border-emerald-700', dot: 'bg-emerald-500' },
+    served: { label: 'Entregado', bg: 'bg-[var(--status-free-bg)]', text: 'text-[var(--status-free-text)]', border: 'border-emerald-200 dark:border-emerald-800', dot: 'bg-emerald-600' },
     paid: { label: 'Pagado', bg: 'bg-teal-50 dark:bg-teal-950/40', text: 'text-teal-700 dark:text-teal-300', border: 'border-teal-200 dark:border-teal-800', dot: 'bg-teal-500' },
 
     // Anulado / Deuda / Alerta
@@ -32,6 +33,7 @@ export default function StatusBadge({
     status,
     label,
     dot = true,
+    pulse = false,
     size = 'md',
     className = ''
 }) {
@@ -51,7 +53,7 @@ export default function StatusBadge({
     return (
         <span className={cn('inline-flex items-center font-medium rounded-full border', config.bg, config.text, config.border, sizeClasses, className)}>
             {dot && (
-                <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', config.dot)} aria-hidden="true" />
+                <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', config.dot, pulse && 'animate-pulse')} aria-hidden="true" />
             )}
             <span className="truncate">{displayText}</span>
         </span>
