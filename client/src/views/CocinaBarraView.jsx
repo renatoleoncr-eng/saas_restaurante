@@ -88,7 +88,6 @@ export default function CocinaBarraView() {
     const [counts, setCounts] = useState({ cocina: 0, barra: 0, total: 0 });
     const [activeTab, setActiveTab] = useState(getInitialTab);
     const [loading, setLoading] = useState(true);
-    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState('');
     const [liveMessage, setLiveMessage] = useState('');
     const [updatingIds, setUpdatingIds] = useState({});
@@ -130,9 +129,7 @@ export default function CocinaBarraView() {
     const fetchPendingOrders = useCallback(async ({ silent = false } = {}) => {
         const seq = ++fetchSeqRef.current;
 
-        if (silent) {
-            setRefreshing(true);
-        } else {
+        if (!silent) {
             setLoading(true);
         }
 
@@ -161,7 +158,6 @@ export default function CocinaBarraView() {
         } finally {
             if (isMountedRef.current && seq === fetchSeqRef.current) {
                 setLoading(false);
-                setRefreshing(false);
             }
         }
     }, [getRequestConfig]);
@@ -311,28 +307,6 @@ export default function CocinaBarraView() {
     return (
         <section className="min-h-full bg-surface-app text-ink-primary p-4 sm:p-6">
             <div className="max-w-7xl mx-auto space-y-4">
-                {/* Header */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <h1 className="text-xl sm:text-2xl font-bold text-ink-primary">
-                            Cocina / Barra
-                        </h1>
-                        <p className="text-sm text-ink-secondary">
-                            Pedidos pendientes en tiempo real ({counts.total} en espera)
-                        </p>
-                    </div>
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        className="min-h-[44px]"
-                        loading={refreshing}
-                        icon={<RefreshCw className="w-4 h-4" />}
-                        onClick={() => fetchPendingOrders({ silent: true })}
-                    >
-                        Actualizar
-                    </Button>
-                </div>
-
                 {/* Live region for screen readers */}
                 <div className="sr-only" aria-live="polite" aria-atomic="true">
                     {liveMessage}

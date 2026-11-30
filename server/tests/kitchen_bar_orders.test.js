@@ -57,7 +57,8 @@ async function seedTenants(srv) {
     const tableB1 = await Table.create({ number: 'B1', status: 'free', AreaId: areaB.id, TenantId: tenantB.id });
 
     const dish = await Product.create({ name: 'Ceviche', price: 40, type: 'dish', isStockManaged: false, requiresPreparation: false, TenantId: tenantA.id });
-    const drink = await Product.create({ name: 'Chicha Morada', price: 12, type: 'drink', isStockManaged: true, stock: 50, requiresPreparation: false, TenantId: tenantA.id });
+    const drink = await Product.create({ name: 'Chicha Morada', price: 12, type: 'drink', isStockManaged: false, requiresPreparation: false, TenantId: tenantA.id });
+    const finishedDrink = await Product.create({ name: 'Cerveza Pilsen', price: 10, type: 'drink', isStockManaged: true, stock: 50, requiresPreparation: false, TenantId: tenantA.id });
     const menu = await Product.create({ name: 'Menú Ejecutivo', price: 20, type: 'menu', isStockManaged: false, requiresPreparation: false, TenantId: tenantA.id });
     const other = await Product.create({ name: 'Descorche', price: 15, type: 'other', isStockManaged: false, requiresPreparation: false, TenantId: tenantA.id });
 
@@ -72,7 +73,7 @@ async function seedTenants(srv) {
         tableA1,
         tableA2,
         tableB1,
-        products: { dish, drink, menu, other },
+        products: { dish, drink, finishedDrink, menu, other },
         tokens: {
             adminA: srv.generateToken(adminA, tenantA.id),
             waiterA: srv.generateToken(waiterA, tenantA.id),
@@ -118,13 +119,14 @@ test('Test 1: Order Creation Initial Status & FIFO Station Classification', asyn
                         quantity: 1,
                         subItems: [{ name: 'Margarita' }, { name: 'Mojito' }]
                     },
-                    { productId: fx.products.other.id, quantity: 1 }
+                    { productId: fx.products.other.id, quantity: 1 },
+                    { productId: fx.products.finishedDrink.id, quantity: 2 }
                 ]
             }
         });
         assert.equal(orderRes.status, 200);
         assert.equal(orderRes.data.success, true);
-        assert.equal(orderRes.data.orders.length, 5);
+        assert.equal(orderRes.data.orders.length, 6);
 
         const created = orderRes.data.orders;
         assert.equal(created[0].status, 'pending');
@@ -132,6 +134,7 @@ test('Test 1: Order Creation Initial Status & FIFO Station Classification', asyn
         assert.equal(created[2].status, 'pending');
         assert.equal(created[3].status, 'pending');
         assert.equal(created[4].status, 'served');
+        assert.equal(created[5].status, 'served');
 
         const newOrderEvents = srv.emittedEvents.filter((e) => e.event === 'new_order');
         assert.equal(newOrderEvents.length, 1);

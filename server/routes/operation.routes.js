@@ -1831,8 +1831,8 @@ router.post('/orders', async (req, res) => {
       item.productName = product.name;
       console.log(`[Orders] Found Product: ${product.name} | Price: ${product.price} | Type: ${product.type}`);
 
-      // Determine status: 'served' only for 'other'/'otro', otherwise 'pending' for KDS
-      const initialStatus = (product.type === 'other' || product.type === 'otro') ? 'served' : 'pending';
+      // Determine status: 'served' for 'other'/'otro' and finished products (isStockManaged), otherwise 'pending' for KDS
+      const initialStatus = (product.type === 'other' || product.type === 'otro' || product.isStockManaged) ? 'served' : 'pending';
 
       // Determine standard resolved price
       let originalResolvedPrice = parseFloat(product.price);
@@ -2366,7 +2366,7 @@ router.get('/orders/pending', requireRole('admin', 'cocina/barra'), async (req, 
         model: Product,
         required: false,
         paranoid: false,
-        attributes: ['id', 'name', 'type']
+        attributes: ['id', 'name', 'type', 'isStockManaged']
       }, {
         model: User,
         required: false,
@@ -2377,7 +2377,7 @@ router.get('/orders/pending', requireRole('admin', 'cocina/barra'), async (req, 
 
     const items = [];
     for (const order of orders) {
-      if (order.ProductId !== null && order.Product && (order.Product.type === 'other' || order.Product.type === 'otro')) {
+      if (order.ProductId !== null && order.Product && (order.Product.type === 'other' || order.Product.type === 'otro' || order.Product.isStockManaged)) {
         continue;
       }
 
