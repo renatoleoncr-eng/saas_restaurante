@@ -911,8 +911,7 @@ export default function TableControl({ tableId, accountId, onClose, initialShowC
         }
 
         if (hasVariants && variantsList.length > 1) {
-            const allOut = variantsList.every(v => v.stock !== undefined && v.stock <= 0);
-            if (allOut) {
+            if (isOutOfStock) {
                 return (
                     <span className="inline-block bg-red-50 text-red-600 border border-red-200 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider mt-1.5 shadow-sm">
                         Agotado
@@ -1284,7 +1283,7 @@ export default function TableControl({ tableId, accountId, onClose, initialShowC
 
                                             // Determine if out of stock specifically because of missing recipe setup
                                             const isMissingRecipe = prod.requiresPreparation && !prod.isStockManaged && prod.type !== 'menu' && (!prod.Recipes || prod.Recipes.length === 0);
-                                            const isOutOfStock = isMissingRecipe || ((prod.isStockManaged || prod.requiresPreparation || prod.type === 'menu') && (displayStock - cartQty) <= 0);
+                                            const isOutOfStock = isProductOutOfStockLocal(prod);
                                             const hasVariants = (prod.ProductVariants && prod.ProductVariants.length > 0) || (prod.presentations && prod.presentations !== '[]' && prod.presentations.length > 0);
                                             let variantsList = [];
                                             if (prod.ProductVariants && prod.ProductVariants.length > 0) {
@@ -1299,7 +1298,12 @@ export default function TableControl({ tableId, accountId, onClose, initialShowC
                                             } else if (prod.presentations) {
                                                 try {
                                                     const variants = typeof prod.presentations === 'string' ? JSON.parse(prod.presentations) : prod.presentations;
-                                                    if (Array.isArray(variants) && variants.length > 0) variantsList = variants;
+                                                    if (Array.isArray(variants) && variants.length > 0) {
+                                                        variantsList = variants.map(v => ({
+                                                            ...v,
+                                                            stock: getEffectiveStock(prod, v.name)
+                                                        }));
+                                                    }
                                                 } catch (e) { }
                                             }
                                             const needsExtraWidth = variantsList.length >= 4;
@@ -1384,7 +1388,7 @@ export default function TableControl({ tableId, accountId, onClose, initialShowC
 
                                             // Determine if out of stock specifically because of missing recipe setup
                                             const isMissingRecipe = prod.requiresPreparation && !prod.isStockManaged && prod.type !== 'menu' && (!prod.Recipes || prod.Recipes.length === 0);
-                                            const isOutOfStock = isMissingRecipe || ((prod.isStockManaged || prod.requiresPreparation || prod.type === 'menu') && (displayStock - cartQty) <= 0);
+                                            const isOutOfStock = isProductOutOfStockLocal(prod);
                                             const hasVariants = (prod.ProductVariants && prod.ProductVariants.length > 0) || (prod.presentations && prod.presentations !== '[]' && prod.presentations.length > 0);
                                             let variantsList = [];
                                             if (prod.ProductVariants && prod.ProductVariants.length > 0) {
@@ -1399,7 +1403,12 @@ export default function TableControl({ tableId, accountId, onClose, initialShowC
                                             } else if (prod.presentations) {
                                                 try {
                                                     const variants = typeof prod.presentations === 'string' ? JSON.parse(prod.presentations) : prod.presentations;
-                                                    if (Array.isArray(variants) && variants.length > 0) variantsList = variants;
+                                                    if (Array.isArray(variants) && variants.length > 0) {
+                                                        variantsList = variants.map(v => ({
+                                                            ...v,
+                                                            stock: getEffectiveStock(prod, v.name)
+                                                        }));
+                                                    }
                                                 } catch (e) { }
                                             }
                                             const needsExtraWidth = variantsList.length >= 4;
