@@ -1,11 +1,14 @@
 # Project State
 
-- Current Phase: 9 (Modern Web Platform & Observability Readiness)
-- Current Plan: 3
+- Current Phase: 11 (Fix de Cálculo de Stock Efectivo en Productos con Variantes)
+- Current Plan: 1
 - Status: COMPLETED (100%)
-- Target Release: Fase 9 - Modern Web Platform & Observability Readiness
+- Target Release: Fase 11 - Variant Stock Calculation Fix
 
-## Plans in Phase 9:
+## Plans in Phase 11:
+1. `01-PLAN-VARIANT_STOCK_CALC.md` (Wave 1: Fix orden-independiente en `getEffectiveStock` multi-variante + unificación de `isOutOfStock`/badge en `TableControl.jsx` + 9 tests unitarios ESM) - ✅ COMPLETED (Summary: `01-SUMMARY.md`)
+
+## Previous Phase (Phase 9 — COMPLETED):
 1. `01-PLAN-MODERN_WEB_CORE.md` (Wave 1: Sincronización de color-scheme en ThemeContext/index.html + Autofill de credenciales en Login, Register y PasswordChangeModal) - ✅ COMPLETED (Summary: `01-SUMMARY.md`)
 2. `03-PLAN-OBSERVABILITY_HEALTH.md` (Wave 1: Deep Health Check probe en /api/health antes de tenantMiddleware + Saneamiento de playwright en server/package.json y lockfile) - ✅ COMPLETED (Summary: `03-SUMMARY.md`)
 3. `02-PLAN-INPUTS_COLLECTIONS.md` (Wave 2: Entradas IME-Safe en AccountsHistoryTab, BillingConfigModal y RecipeModal + Métodos inmutables toSorted/Object.groupBy) - ✅ COMPLETED (Summary: `02-SUMMARY.md`)
