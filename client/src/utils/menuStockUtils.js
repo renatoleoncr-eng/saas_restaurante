@@ -6,6 +6,40 @@
  */
 
 /**
+ * Extrae los nombres de variantes no vacíos de un producto (ProductVariants, presentations JSON o Recipes).
+ * @param {object} product
+ * @returns {string[]}
+ */
+function getVariantNames(product) {
+    if (!product) return [];
+
+    if (Array.isArray(product.ProductVariants) && product.ProductVariants.length > 0) {
+        const names = product.ProductVariants.map(v => v?.name).filter(Boolean);
+        if (names.length > 0) return names;
+    }
+
+    if (product.presentations) {
+        try {
+            const parsed = typeof product.presentations === 'string'
+                ? JSON.parse(product.presentations)
+                : product.presentations;
+            if (Array.isArray(parsed) && parsed.length > 0) {
+                const names = parsed.map(v => v?.name).filter(Boolean);
+                if (names.length > 0) return names;
+            }
+        } catch {
+            // Ignorar JSON malformado en presentations legacy
+        }
+    }
+
+    if (Array.isArray(product.Recipes) && product.Recipes.length > 0) {
+        return [...new Set(product.Recipes.map(r => r?.presentation))].filter(Boolean);
+    }
+
+    return [];
+}
+
+/**
  * Calcula el stock efectivo de un producto basado en recetas, variantes o stock directo.
  * @param {object} product - El producto (con Recipes, ProductVariants, isStockManaged, etc.)
  * @param {string|null} presentation - Nombre de la variante/presentación, o null para el producto base.
@@ -16,21 +50,22 @@ export function getEffectiveStock(product, presentation = null) {
 
     // 1. If it has Recipes, calculate limit based on Ingredients
     if (product.Recipes && product.Recipes.length > 0) {
+        if (!presentation) {
+            const variantNames = getVariantNames(product);
+            if (variantNames.length > 0) {
+                return variantNames.reduce(
+                    (maxStock, name) => Math.max(maxStock, getEffectiveStock(product, name)),
+                    0
+                );
+            }
+        }
+
         let targetRecipes = [];
         if (presentation) {
             targetRecipes = product.Recipes.filter(r => r.presentation === presentation);
             if (targetRecipes.length === 0) targetRecipes = product.Recipes.filter(r => r.presentation === null);
         } else {
             targetRecipes = product.Recipes.filter(r => r.presentation === null);
-            // Fallback for variants if no base recipe
-            if (targetRecipes.length === 0) {
-                const uniquePres = [...new Set(product.Recipes.map(r => r.presentation))].filter(p => p);
-                if (uniquePres.length > 0) {
-                    // If all recipes are variant-specific, we check all of them or just return a combined limit?
-                    // For display, let's pick the "Standard" one or first found
-                    targetRecipes = product.Recipes.filter(r => r.presentation === uniquePres[0]);
-                }
-            }
         }
 
         if (targetRecipes.length > 0) {
