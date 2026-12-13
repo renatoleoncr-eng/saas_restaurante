@@ -134,3 +134,28 @@ export function humanizeErrorMessage(error) {
 
     return clean || 'Ocurrió un error al procesar la solicitud. Intente nuevamente.';
 }
+
+/**
+ * Extrae y humaniza de forma segura mensajes de error provenientes de POST /api/orders,
+ * soportando `details` como Array (400), string (500 legacy) o ausente, sin lanzar TypeError.
+ */
+export function extractOrderErrorMessage(err, fallback = 'Error al enviar el pedido.') {
+    if (!err) return fallback;
+
+    const data = err?.response?.data;
+    if (Array.isArray(data?.details) && data.details.length > 0) {
+        const joined = data.details.filter(Boolean).join('\n').trim();
+        if (joined) return humanizeErrorMessage(joined);
+    }
+
+    const candidate =
+        (typeof data?.error === 'string' && data.error.trim()) ||
+        (typeof data?.message === 'string' && data.message.trim()) ||
+        (typeof data?.details === 'string' && data.details.trim()) ||
+        (typeof err?.message === 'string' && err.message.trim()) ||
+        (typeof err === 'string' && err.trim()) ||
+        null;
+
+    if (!candidate) return fallback;
+    return humanizeErrorMessage(candidate);
+}

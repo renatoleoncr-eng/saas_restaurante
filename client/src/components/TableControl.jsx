@@ -16,7 +16,7 @@ import { useCart } from '../hooks/useCart';
 import CartSidebar from './CartSidebar';
 import { isHappyHourActive } from '../utils/timeUtils';
 import CharCount from './common/CharCount';
-import { humanizeErrorMessage } from '../utils/errorUtils';
+import { humanizeErrorMessage, extractOrderErrorMessage } from '../utils/errorUtils';
 // NOTE: billingPrintUtils and billingXmlUtils are ready but NOT connected yet.
 // Connect them when ready to test the print service (Phase 1 of refactoring plan).
 // import { generatePrintableHtml, triggerIframePrint } from '../utils/billingPrintUtils';
@@ -595,8 +595,6 @@ export default function TableControl({ tableId, accountId, onClose, initialShowC
                 // Open account NOW because we are sending an order
                 const newAccount = await handleAutoOpen();
                 if (!newAccount) {
-                    setIsSendingOrder(false);
-                    isSendingRef.current = false;
                     return false;
                 }
                 targetAccountId = newAccount.id;
@@ -633,16 +631,13 @@ export default function TableControl({ tableId, accountId, onClose, initialShowC
             // Trigger global refresh (for Dashboard table color update), deferred to let our state win first
             setTimeout(() => refreshData(), 300);
 
-            
-            setIsSendingOrder(false);
-            isSendingRef.current = false;
             return true;
         } catch (err) {
-            const errorMsg = err.response?.data?.details?.join('\n') || err.response?.data?.error || err.message;
-            setOrderError(humanizeErrorMessage(err, errorMsg || 'Error al enviar el pedido.'));
+            setOrderError(extractOrderErrorMessage(err, 'Error al enviar el pedido.'));
+            return false;
+        } finally {
             setIsSendingOrder(false);
             isSendingRef.current = false;
-            return false;
         }
     };
 

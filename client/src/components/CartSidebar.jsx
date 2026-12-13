@@ -383,7 +383,7 @@ export default function CartSidebar({
                 )}
 
                 {orderError && (
-                    <div className="w-full bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-3 font-bold text-center text-xs">
+                    <div className="w-full bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-3 font-bold text-center text-xs whitespace-pre-line">
                         {orderError}
                     </div>
                 )}
