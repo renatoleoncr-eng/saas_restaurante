@@ -1146,6 +1146,12 @@ const checkStockAvailability = async (orderItems, tenantId) => {
   }
 };
 
+const createValidationError = (message) => {
+  const err = new Error(message);
+  err.statusCode = 400;
+  return err;
+};
+
 // Helper to accumulate requirements for a product/variant/ingredients
 const accumulateRequirements = async (productId, quantity, presentation, ingredientReqs, productReqs, variantReqs, tenantId) => {
   if (!productId) {
@@ -1188,7 +1194,7 @@ const accumulateRequirements = async (productId, quantity, presentation, ingredi
       targetRecipes = product.Recipes.filter(r => r.presentation === null);
     }
     if (targetRecipes.length === 0 && product.requiresPreparation && !product.isStockManaged && product.type !== 'menu') {
-      throw new Error(`El producto "${product.name}"${presentation ? ` (Variedad: ${presentation})` : ''} requiere preparación pero no tiene una receta configurada.`);
+      throw createValidationError(`El producto "${product.name}"${presentation ? ` (Variedad: ${presentation})` : ''} requiere preparación pero no tiene una receta configurada.`);
     }
     for (const recipe of targetRecipes) {
       if (recipe.Ingredient) {
@@ -1205,7 +1211,7 @@ const accumulateRequirements = async (productId, quantity, presentation, ingredi
       }
     }
   } else if (product.requiresPreparation && !product.isStockManaged && product.type !== 'menu') {
-    throw new Error(`El producto "${product.name}"${presentation ? ` (Variedad: ${presentation})` : ''} requiere preparación pero no tiene una receta configurada.`);
+    throw createValidationError(`El producto "${product.name}"${presentation ? ` (Variedad: ${presentation})` : ''} requiere preparación pero no tiene una receta configurada.`);
   } else if (product.isStockManaged) {
     if (presentation) {
       const variant = await ProductVariant.findOne({
@@ -1293,7 +1299,7 @@ const processStockChange = async (productId, quantity, isDeduction, presentation
         targetRecipes = product.Recipes.filter(r => r.presentation === null);
       }
       if (targetRecipes.length === 0 && product.requiresPreparation && !product.isStockManaged && product.type !== 'menu') {
-        throw new Error(`El producto "${product.name}"${presentation ? ` (Variedad: ${presentation})` : ''} requiere preparación pero no tiene una receta configurada.`);
+        throw createValidationError(`El producto "${product.name}"${presentation ? ` (Variedad: ${presentation})` : ''} requiere preparación pero no tiene una receta configurada.`);
       }
 
       // Handle Ingredients
@@ -1313,7 +1319,7 @@ const processStockChange = async (productId, quantity, isDeduction, presentation
             const currentStock = parseFloat(recipe.Ingredient.stock || 0);
             previousStock = currentStock;
             if (Math.round(currentStock * 10000) < Math.round(amount * 10000)) {
-              throw new Error(`Stock insuficiente de ingrediente: ${recipe.Ingredient.name} (Req: ${amount}, Disp: ${currentStock})`);
+              throw createValidationError(`Stock insuficiente de ingrediente: ${recipe.Ingredient.name} (Req: ${amount}, Disp: ${currentStock})`);
             }
             const newStockVal = Math.round((currentStock - amount) * 10000) / 10000;
             recipe.Ingredient.stock = newStockVal;
@@ -1419,7 +1425,7 @@ const processStockChange = async (productId, quantity, isDeduction, presentation
       });
       console.log(`[Stock] Recorded ProductMovement for recipe item: ${product.name}`);
     } else if (product.requiresPreparation && !product.isStockManaged && product.type !== 'menu') {
-      throw new Error(`El producto "${product.name}"${presentation ? ` (Variedad: ${presentation})` : ''} requiere preparación pero no tiene una receta configurada.`);
+      throw createValidationError(`El producto "${product.name}"${presentation ? ` (Variedad: ${presentation})` : ''} requiere preparación pero no tiene una receta configurada.`);
     } else if (product.isStockManaged) {
       console.log(`[Stock] Product ${product.name} is direct stock managed.`);
       // Handle Direct Stock (No Recipe, e.g. Soda Cans, Beer)
@@ -1459,7 +1465,7 @@ const processStockChange = async (productId, quantity, isDeduction, presentation
         const currentStock = Number(targetStockModel.stock || 0);
         previousStockCalc = currentStock;
         if (Math.round(currentStock * 10000) < Math.round(quantity * 10000)) {
-          throw new Error(`Stock insuficiente para ${targetStockModel.name || product.name} (Req: ${quantity}, Disp: ${currentStock})`);
+          throw createValidationError(`Stock insuficiente para ${targetStockModel.name || product.name} (Req: ${quantity}, Disp: ${currentStock})`);
         }
         const newStockValueVal = Math.round((currentStock - quantity) * 10000) / 10000;
         targetStockModel.stock = newStockValueVal;
@@ -1781,7 +1787,7 @@ router.post('/orders', async (req, res) => {
                     });
                     const currentStock = parseFloat(recipe.Ingredient.stock || 0);
                     if (Math.round(currentStock * 10000) < Math.round(amount * 10000)) {
-                      throw new Error(`Stock insuficiente de ingrediente: ${recipe.Ingredient.name} (Req: ${amount}, Disp: ${currentStock})`);
+                      throw createValidationError(`Stock insuficiente de ingrediente: ${recipe.Ingredient.name} (Req: ${amount}, Disp: ${currentStock})`);
                     }
                     const previousStock = currentStock;
                     const newStockVal = Math.round((currentStock - amount) * 10000) / 10000;
@@ -2049,6 +2055,13 @@ router.post('/orders', async (req, res) => {
     });
   } catch (err) {
     if (t) await t.rollback();
+    if (err.statusCode === 400) {
+      console.warn("[Orders] Order validation failed:", err.message);
+      return res.status(400).json({
+        error: err.message,
+        details: [err.message]
+      });
+    }
     console.error("[Orders] Error processing order:", err);
     // Return more detail to help debugging 500 errors in production
     res.status(500).json({
