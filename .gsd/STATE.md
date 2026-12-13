@@ -1,11 +1,14 @@
 # Project State
 
-- Current Phase: 11 (Fix de Cálculo de Stock Efectivo en Productos con Variantes)
+- Current Phase: 12 (Fix de Bloqueo "Enviando..." y Manejo de Errores de Stock en Pedidos)
 - Current Plan: 1
 - Status: COMPLETED (100%)
-- Target Release: Fase 11 - Variant Stock Calculation Fix
+- Target Release: Fase 12 - Order Error Handling & 2x1 Stock Fix
 
-## Plans in Phase 11:
+## Plans in Phase 12:
+1. `01-PLAN-ORDER_ERROR_HANDLING.md` (Wave 1: Errores de stock/receta como HTTP 400 en `POST /orders` + `extractOrderErrorMessage` seguro ante `details` string/array + liberación de `isSendingOrder`/`isSendingRef` en `finally` + 6 tests ESM) - ✅ COMPLETED (Summary: `01-SUMMARY.md`)
+
+## Previous Phase (Phase 11 — COMPLETED):
 1. `01-PLAN-VARIANT_STOCK_CALC.md` (Wave 1: Fix orden-independiente en `getEffectiveStock` multi-variante + unificación de `isOutOfStock`/badge en `TableControl.jsx` + 9 tests unitarios ESM) - ✅ COMPLETED (Summary: `01-SUMMARY.md`)
 
 ## Previous Phase (Phase 9 — COMPLETED):
