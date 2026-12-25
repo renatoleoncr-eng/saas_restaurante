@@ -851,105 +851,160 @@ async function triggerInvoicePrint(invoice, account) {
 // DB-backed print queue helpers
 // =============================================
 
-let isFetchingJobs = false;
-
 /**
- * Fetches pending print jobs from DB for a given agent.
- * Atomically marks them as 'processing' to prevent double-delivery.
+ * Atomically claims pending print jobs for a specific tenant and agent.
+ * Uses select + guarded UPDATE (status='pending') + claimToken so two concurrent
+ * agents can never claim the same job (portable across MySQL and SQLite).
  */
-async function getPendingJobs(agentId) {
-    if (isFetchingJobs) return [];
-    isFetchingJobs = true;
-    try {
-        const { PrintJob } = getModels();
-        const { Op } = require('sequelize');
+async function claimJobs({ tenantId, agentId, limit = 5 } = {}) {
+    if (!tenantId || !agentId) return [];
 
-        const where = { status: 'pending' };
-        if (agentId) {
-            where[Op.or] = [
-                { targetAgentId: agentId },
-                { targetAgentId: null }
-            ];
-        }
+    const { PrintJob, sequelize } = getModels();
+    const { Op } = require('sequelize');
 
-        const jobs = await PrintJob.findAll({ where, order: [['createdAt', 'ASC']], limit: 20 });
-        if (jobs.length === 0) return [];
-
-        // Mark as processing to prevent other agents picking same job
-        const ids = jobs.map(j => j.id);
-        await PrintJob.update({ status: 'processing' }, { where: { id: ids } });
-
-        return jobs.map(j => ({
-            id: j.id,
-            printerKey: j.printerKey,
-            printerConfig: JSON.parse(j.printerConfig),
-            hexData: j.hexData
-        }));
-    } finally {
-        isFetchingJobs = false;
-    }
-}
-
-/**
- * Fetches pending jobs filtered by printer keys.
- */
-async function getPendingJobsForPrinters(printerKeys, agentId) {
-    if (isFetchingJobs) return [];
-    isFetchingJobs = true;
-    try {
-        const { PrintJob } = getModels();
-        const { Op } = require('sequelize');
-
-        const where = {
+    const candidates = await PrintJob.findAll({
+        attributes: ['id'],
+        where: {
+            TenantId: tenantId,
             status: 'pending',
-            printerKey: { [Op.in]: printerKeys }
-        };
-        if (agentId) {
-            where[Op.or] = [
+            [Op.or]: [
                 { targetAgentId: agentId },
-                { targetAgentId: null }
-            ];
+                { targetAgentId: null, printerType: 'ethernet' }
+            ]
+        },
+        order: [['createdAt', 'ASC'], ['id', 'ASC']],
+        limit
+    });
+
+    if (candidates.length === 0) return [];
+
+    const ids = candidates.map(j => j.id);
+    const claimToken = crypto.randomUUID();
+    const now = new Date();
+
+    await PrintJob.update(
+        {
+            status: 'processing',
+            claimToken,
+            claimedAt: now,
+            attempts: sequelize.literal('attempts + 1')
+        },
+        {
+            where: {
+                id: { [Op.in]: ids },
+                TenantId: tenantId,
+                status: 'pending'
+            }
         }
+    );
 
-        const jobs = await PrintJob.findAll({ where, order: [['createdAt', 'ASC']], limit: 20 });
-        if (jobs.length === 0) return [];
+    const claimed = await PrintJob.findAll({
+        where: { claimToken, TenantId: tenantId },
+        order: [['createdAt', 'ASC'], ['id', 'ASC']]
+    });
 
-        const ids = jobs.map(j => j.id);
-        await PrintJob.update({ status: 'processing' }, { where: { id: ids } });
-
-        return jobs.map(j => ({
-            id: j.id,
-            printerKey: j.printerKey,
-            printerConfig: JSON.parse(j.printerConfig),
-            hexData: j.hexData
-        }));
-    } finally {
-        isFetchingJobs = false;
-    }
+    return claimed.map(j => ({
+        id: j.id,
+        printerKey: j.printerKey,
+        printerConfig: JSON.parse(j.printerConfig),
+        hexData: j.hexData
+    }));
 }
 
 /**
- * Acknowledge a completed job. Marks it done and deletes it.
+ * Requeues abandoned 'processing' jobs whose claimedAt exceeded maxAgeMs.
+ * Allows up to 3 total claims; on >= 3 marks them failed ('agent_timeout').
  */
-async function ackPrintJob(jobId, success, errorMessage) {
+async function requeueStaleJobs(maxAgeMs = 120000) {
     const { PrintJob } = getModels();
-    const job = await PrintJob.findByPk(jobId);
-    if (!job) return;
+    const { Op } = require('sequelize');
+    const cutoff = new Date(Date.now() - maxAgeMs);
+
+    const [timedOut] = await PrintJob.update(
+        {
+            status: 'failed',
+            errorMessage: 'agent_timeout',
+            claimToken: null
+        },
+        {
+            where: {
+                status: 'processing',
+                claimedAt: { [Op.lt]: cutoff },
+                attempts: { [Op.gte]: 3 }
+            }
+        }
+    );
+
+    const [requeued] = await PrintJob.update(
+        {
+            status: 'pending',
+            claimToken: null,
+            claimedAt: null
+        },
+        {
+            where: {
+                status: 'processing',
+                claimedAt: { [Op.lt]: cutoff },
+                attempts: { [Op.lt]: 3 }
+            }
+        }
+    );
+
+    return { requeued, timedOut };
+}
+
+/**
+ * Acknowledge a completed job strictly scoped to its TenantId.
+ * Returns true if the job existed for this tenant, false otherwise.
+ */
+async function ackPrintJob(jobId, tenantId, success, errorMessage) {
+    if (!jobId || !tenantId) return false;
+    const { PrintJob } = getModels();
+    const job = await PrintJob.findOne({ where: { id: jobId, TenantId: tenantId } });
+    if (!job) return false;
 
     if (success) {
         await job.destroy(); // Clean up immediately on success
     } else {
-        await job.update({ status: 'failed', errorMessage: errorMessage || 'unknown error' });
+        const msg = String(errorMessage || 'unknown error').trim().slice(0, 255);
+        await job.update({
+            status: 'failed',
+            errorMessage: msg || 'unknown error',
+            claimToken: null
+        });
     }
+    return true;
 }
 
 /**
- * Cleanup: delete failed jobs older than 24h (called on server startup).
+ * Cleanup: requeue stale processing jobs, fail orphaned pending jobs > 1h,
+ * and delete failed/processing jobs older than 24h.
  */
 async function cleanupOldPrintJobs() {
     try {
+        await requeueStaleJobs();
+
         const { PrintJob } = getModels();
         const { Op } = require('sequelize');
+
+        const stalePendingCutoff = new Date(Date.now() - 60 * 60 * 1000);
+        const [stalePending] = await PrintJob.update(
+            {
+                status: 'failed',
+                errorMessage: 'stale_pending',
+                claimToken: null
+            },
+            {
+                where: {
+                    status: 'pending',
+                    createdAt: { [Op.lt]: stalePendingCutoff }
+                }
+            }
+        );
+        if (stalePending > 0) {
+            console.log(`[PrintJob Cleanup] Marked ${stalePending} orphaned pending jobs as stale_pending.`);
+        }
+
         const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
         const deleted = await PrintJob.destroy({
             where: {
@@ -976,10 +1031,12 @@ module.exports = {
     triggerPreCuentaPrint,
     triggerComandaPrint,
     triggerInvoicePrint,
-    getPendingJobs,
-    getPendingJobsForPrinters,
+    claimJobs,
+    requeueStaleJobs,
     ackPrintJob,
     cleanupOldPrintJobs,
+    emitNewJob,
+    onNewJob,
     printEvent,
     invalidatePrinterConfigCache
 };
