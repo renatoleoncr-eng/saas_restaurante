@@ -1,8 +1,14 @@
 const express = require('express');
 const router = express.Router();
-const { RestaurantConfig, Setting, PrintJob } = require('../models');
+const { RestaurantConfig, Setting, PrintJob, PrintAgentToken } = require('../models');
+const { requireRole } = require('../middleware/auth.middleware');
 const { EscPosBuilder, sendToPrinter, cleanupOldPrintJobs, formatPrinterDate, invalidatePrinterConfigCache } = require('../utils/printer');
 const agentRegistry = require('../utils/agentRegistry');
+const { generateToken } = require('../utils/agentAuth');
+const { verifier, getTenantAuthMode, invalidateTenantAuthMode } = require('../utils/agentAuthRuntime');
+
+const MAX_ACTIVE_TOKENS_PER_TENANT = 20;
+const TENANT_SLUG_RE = /^[a-z0-9-]+$/;
 
 // Run cleanup on startup and daily (unref'd so tests/shutdown never hang)
 setTimeout(cleanupOldPrintJobs, 5000).unref();
@@ -280,6 +286,197 @@ router.get('/config/printers/agent-status', (req, res) => {
             agents: activeAgents,
             latestVersion: LATEST_AGENT_VERSION
         });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// =============================================
+// ADMIN API: PRINT AGENT TOKENS & AUTH MODE
+// =============================================
+
+// POST create a new per-agent token (secret returned ONCE)
+router.post('/config/printers/agent-tokens', requireRole('admin'), async (req, res) => {
+    try {
+        const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 60) : '';
+        if (!label) {
+            return res.status(400).json({ error: 'La etiqueta es obligatoria.' });
+        }
+
+        const activeCount = await PrintAgentToken.count({
+            where: { TenantId: req.tenant.id, revokedAt: null }
+        });
+        if (activeCount >= MAX_ACTIVE_TOKENS_PER_TENANT) {
+            return res.status(409).json({
+                error: 'TOKEN_LIMIT_REACHED',
+                message: `Limite maximo de ${MAX_ACTIVE_TOKENS_PER_TENANT} tokens activos por restaurante.`
+            });
+        }
+
+        const { token, tokenHash, tokenPrefix } = generateToken();
+        const created = await PrintAgentToken.create({
+            label,
+            tokenHash,
+            tokenPrefix,
+            createdBy: req.user?.id || null,
+            TenantId: req.tenant.id
+        });
+
+        res.status(201).json({
+            id: created.id,
+            label: created.label,
+            tokenPrefix: created.tokenPrefix,
+            token
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// GET list tokens for this tenant (never exposes token or tokenHash)
+router.get('/config/printers/agent-tokens', requireRole('admin'), async (req, res) => {
+    try {
+        const rows = await PrintAgentToken.findAll({
+            attributes: ['id', 'label', 'tokenPrefix', 'agentId', 'lastSeenAt', 'lastIp', 'createdAt', 'revokedAt'],
+            where: { TenantId: req.tenant.id },
+            order: [['createdAt', 'DESC'], ['id', 'DESC']]
+        });
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// DELETE soft-revoke a token and invalidate verifier cache immediately
+router.delete('/config/printers/agent-tokens/:id', requireRole('admin'), async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        if (!Number.isFinite(id)) {
+            return res.status(400).json({ error: 'ID invalido.' });
+        }
+
+        const row = await PrintAgentToken.findOne({
+            where: { id, TenantId: req.tenant.id }
+        });
+        if (!row) {
+            return res.status(404).json({ error: 'Token no encontrado.' });
+        }
+
+        if (!row.revokedAt) {
+            await row.update({ revokedAt: new Date() });
+        }
+        verifier.invalidate(row.tokenHash);
+        res.json({ ok: true, id: row.id });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// GET current agent auth mode and active unauthenticated agents
+router.get('/config/printers/agent-auth-mode', requireRole('admin'), async (req, res) => {
+    try {
+        const mode = await getTenantAuthMode(req.tenant.id);
+        const activeUnauthenticatedAgents = agentRegistry
+            .listActive(req.tenant.id)
+            .filter(a => !a.authenticated)
+            .map(a => a.agentId);
+        res.json({ mode, activeUnauthenticatedAgents });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// PUT switch agent auth mode ('warn' | 'enforce')
+router.put('/config/printers/agent-auth-mode', requireRole('admin'), async (req, res) => {
+    try {
+        const mode = typeof req.body?.mode === 'string' ? req.body.mode.trim().toLowerCase() : '';
+        const force = req.body?.force === true;
+        if (mode !== 'warn' && mode !== 'enforce') {
+            return res.status(400).json({ error: 'Modo invalido. Debe ser warn o enforce.' });
+        }
+
+        if (mode === 'enforce' && !force) {
+            const unauth = agentRegistry
+                .listActive(req.tenant.id)
+                .filter(a => !a.authenticated)
+                .map(a => a.agentId);
+            if (unauth.length > 0) {
+                return res.status(409).json({
+                    error: 'UNAUTHENTICATED_AGENTS_ACTIVE',
+                    message: 'Hay agentes activos sin token. Actualizalos primero o confirma con force.',
+                    agents: unauth
+                });
+            }
+        }
+
+        let setting = await Setting.findOne({ where: { key: 'agent_auth_mode', TenantId: req.tenant.id } });
+        if (setting) {
+            await setting.update({ value: mode });
+        } else {
+            await Setting.create({
+                key: 'agent_auth_mode',
+                value: mode,
+                description: 'Print agent authentication mode (warn | enforce)',
+                TenantId: req.tenant.id
+            });
+        }
+        invalidateTenantAuthMode(req.tenant.id);
+        res.json({ ok: true, mode });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// POST create token + download pre-configured installer .ps1 (serverUrl + token embedded)
+router.post('/config/printers/agent-installer', requireRole('admin'), async (req, res) => {
+    try {
+        const fs = require('fs');
+        const path = require('path');
+
+        const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 60) : '';
+        if (!label) {
+            return res.status(400).json({ error: 'La etiqueta es obligatoria.' });
+        }
+
+        const slug = req.tenant && typeof req.tenant.slug === 'string' ? req.tenant.slug.trim() : '';
+        if (!TENANT_SLUG_RE.test(slug)) {
+            return res.status(400).json({ error: 'invalid_tenant_slug' });
+        }
+
+        const activeCount = await PrintAgentToken.count({
+            where: { TenantId: req.tenant.id, revokedAt: null }
+        });
+        if (activeCount >= MAX_ACTIVE_TOKENS_PER_TENANT) {
+            return res.status(409).json({
+                error: 'TOKEN_LIMIT_REACHED',
+                message: `Limite maximo de ${MAX_ACTIVE_TOKENS_PER_TENANT} tokens activos por restaurante.`
+            });
+        }
+
+        const scriptPath = path.resolve(__dirname, '../../instalar_servicio_impresion.ps1');
+        if (!fs.existsSync(scriptPath)) {
+            return res.status(404).json({ error: 'Script de instalacion no encontrado.' });
+        }
+
+        const { token, tokenHash, tokenPrefix } = generateToken();
+        await PrintAgentToken.create({
+            label,
+            tokenHash,
+            tokenPrefix,
+            createdBy: req.user?.id || null,
+            TenantId: req.tenant.id
+        });
+
+        const baseDomain = (process.env.MAIN_DOMAIN || 'maksuites.com.pe').split(',')[0].trim();
+        const serverUrl = `https://${slug}.${baseDomain}`;
+        const content = fs.readFileSync(scriptPath, 'utf8')
+            .replace(/__SERVER_URL__/g, serverUrl)
+            .replace(/__AGENT_TOKEN__/g, token);
+
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Disposition', 'attachment; filename="instalar_servicio_impresion.ps1"');
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(content);
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
