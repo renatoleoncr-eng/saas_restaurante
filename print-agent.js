@@ -16,9 +16,31 @@ const path  = require('path');
 const fs    = require('fs');
 const os    = require('os');
 
-const serverUrl  = process.argv[2] || 'https://makala.maksuites.com.pe';
-const scriptPath = path.join(__dirname, 'server', 'utils', 'print_raw.ps1');
-const logFile    = path.join(__dirname, 'print-agent.log');
+function loadLocalConfig() {
+    const cfgPath = path.join(__dirname, 'print-agent.config.json');
+    try {
+        if (!fs.existsSync(cfgPath)) return {};
+        const raw = fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, '');
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+const localConfig = loadLocalConfig();
+const serverUrl   = process.argv[2] || localConfig.serverUrl || 'https://makala.maksuites.com.pe';
+const agentToken  = (process.env.PRINT_AGENT_TOKEN || localConfig.token || '').trim();
+const scriptPath  = path.join(__dirname, 'server', 'utils', 'print_raw.ps1');
+const logFile     = path.join(__dirname, 'print-agent.log');
+
+function buildAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    if (agentToken) {
+        headers['Authorization'] = `Bearer ${agentToken}`;
+    }
+    return headers;
+}
 // Bump this version ONLY when print-agent.js has changes that require reinstalling the service.
 // The server reads this value directly from this file to know what version to expect.
 // v1.4.0 - ping 10s, jitter, precheck local, config & Bearer auth
@@ -92,10 +114,25 @@ function poll() {
 
     const urlObj = new URL(pendingUrl);
 
-    const req = client.get(urlObj, { headers: { 'Cache-Control': 'no-cache' } }, (res) => {
+    const req = client.get(urlObj, { headers: buildAuthHeaders({ 'Cache-Control': 'no-cache' }) }, (res) => {
         let data = '';
         res.on('data', (chunk) => { data += chunk; });
         res.on('end', () => {
+            if (res.statusCode === 401) {
+                log('[AUTH] El servidor rechazó el token (revocado o inválido). Reintento en 60s');
+                const delay = 60000 + Math.floor(Math.random() * 1000);
+                isPolling = false;
+                setTimeout(poll, delay);
+                return;
+            }
+            if (res.statusCode === 429) {
+                const retrySec = parseInt(res.headers['retry-after'], 10);
+                const delay = (Number.isFinite(retrySec) && retrySec > 0 ? retrySec : 60) * 1000 + Math.floor(Math.random() * 1000);
+                log(`[WARN] Rate limit (429). Reintentando en ${(delay / 1000).toFixed(1)}s...`);
+                isPolling = false;
+                setTimeout(poll, delay);
+                return;
+            }
             if (res.statusCode !== 200) {
                 const delay = nextErrorDelay();
                 log(`[WARN] Servidor retorno estado ${res.statusCode}. Reintentando en ${(delay / 1000).toFixed(1)}s...`);
@@ -157,7 +194,7 @@ function ackJob(jobId, success, errorMsg) {
         hostname: urlObj.hostname,
         port: urlObj.port,
         path: urlObj.pathname,
-        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) })
     };
     const req = client.request(options, (res) => { res.resume(); });
     req.on('error', () => {});
@@ -301,10 +338,10 @@ function pingServer() {
     const url = `${serverUrl}/api/config/printers/agent-ping`;
     const options = {
         method: 'POST',
-        headers: {
+        headers: buildAuthHeaders({
             'Content-Type': 'application/json',
             'Content-Length': Buffer.byteLength(payload)
-        }
+        })
     };
 
     const client = url.startsWith('https') ? https : http;
