@@ -874,6 +874,23 @@ const PrintJob = sequelize.define('PrintJob', {
         type: DataTypes.STRING,      // hostname of the PC that should print this
         allowNull: true
     },
+    printerType: {
+        type: DataTypes.STRING(20),  // 'usb', 'windows_print', 'ethernet'
+        allowNull: true
+    },
+    claimToken: {
+        type: DataTypes.STRING(36),  // UUID for atomic claim
+        allowNull: true
+    },
+    claimedAt: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    attempts: {
+        type: DataTypes.INTEGER,
+        defaultValue: 0,
+        allowNull: false
+    },
     status: {
         type: DataTypes.ENUM('pending', 'processing', 'done', 'failed'),
         defaultValue: 'pending'
@@ -885,6 +902,7 @@ const PrintJob = sequelize.define('PrintJob', {
 }, {
     timestamps: true,
     indexes: [
+        { fields: ['TenantId', 'status', 'targetAgentId'] }, // fast tenant-scoped agent polling
         { fields: ['status', 'targetAgentId'] },  // fast agent polling
         { fields: ['status', 'createdAt'] }        // fast cleanup
     ]

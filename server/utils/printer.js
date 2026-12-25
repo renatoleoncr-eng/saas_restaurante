@@ -1,13 +1,41 @@
 const { execFile } = require('child_process');
+const crypto = require('crypto');
 const path = require('path');
 
 const EventEmitter = require('events');
+const { resolveTarget } = require('./printRouting');
 
 // printEvent is used ONLY for real-time long-polling notification.
 // Actual job persistence is now in the DB (PrintJob table).
 const printEvent = new EventEmitter();
-printEvent.setMaxListeners(100);
+printEvent.setMaxListeners(0);
 const isWindows = process.platform === 'win32';
+
+function getActiveAgentIdsSafe(tenantId) {
+    try {
+        const registry = require('./agentRegistry');
+        if (registry && typeof registry.getActiveAgentIds === 'function') {
+            return registry.getActiveAgentIds(tenantId);
+        }
+    } catch (_) {
+        // agentRegistry may not exist yet during Wave 1 isolated execution
+    }
+    return [];
+}
+
+function emitNewJob(tenantId) {
+    if (tenantId != null) {
+        printEvent.emit(`new_job:${tenantId}`);
+    }
+    // Deprecated global event kept until Plan 13.3 removes legacy listeners
+    printEvent.emit('new_job');
+}
+
+function onNewJob(tenantId, fn) {
+    const channel = `new_job:${tenantId}`;
+    printEvent.on(channel, fn);
+    return () => printEvent.removeListener(channel, fn);
+}
 
 function getModels() {
     return require('../models');
@@ -220,12 +248,16 @@ async function getPrintersConfig(tenantId) {
         barra: { type: 'disabled', path: '', printerName: '' }
     };
     try {
-        const key = tenantId ? `printer_config_${tenantId}` : 'printer_config';
-        let setting = await Setting.findByPk(key);
-        
-        // Fallback for migrated DBs
-        if (!setting && tenantId) {
-            setting = await Setting.findByPk('printer_config');
+        let setting = null;
+        if (tenantId) {
+            setting = await Setting.findOne({ where: { key: 'printer_config', TenantId: tenantId } });
+            // Legacy pre-migration key fallback (strictly scoped to this tenantId, never global 'printer_config')
+            if (!setting) {
+                setting = await Setting.findOne({ where: { key: `printer_config_${tenantId}`, TenantId: null } });
+            }
+        } else {
+            // Legacy single-tenant mode without tenantId
+            setting = await Setting.findOne({ where: { key: 'printer_config', TenantId: null } });
         }
 
         if (setting) {
@@ -246,21 +278,46 @@ async function sendToPrinter(printerKey, printerConfig, hexData) {
     }
 
     if (!isWindows) {
-        // Determine which agent should handle this job
-        let targetAgentId = printerConfig.agentId || null;
-        let finalPrinterName = printerConfig.printerName || '';
-
-        // Extract agent from printer name format: "[HOSTNAME] PrinterName"
-        if (!targetAgentId && finalPrinterName) {
-            const match = finalPrinterName.match(/^\[(.*?)\]\s*(.*)$/);
-            if (match) {
-                targetAgentId = match[1];
-                finalPrinterName = match[2];
-            }
+        const tenantId = printerConfig.TenantId;
+        if (!tenantId) {
+            console.error(`[Printer Queue] TENANT_REQUIRED for printerKey='${printerKey || 'caja'}'`, new Error().stack);
+            return { success: false, error: 'TENANT_REQUIRED' };
         }
 
-        // Build resolved config (with extracted printerName if applicable)
-        const resolvedConfig = { ...printerConfig, printerName: finalPrinterName };
+        const activeAgentIds = getActiveAgentIdsSafe(tenantId);
+        const routing = resolveTarget(printerConfig, activeAgentIds);
+
+        if (!routing.ok) {
+            if (routing.error === 'AGENT_REQUIRED') {
+                const keyLabel = printerKey || 'caja';
+                const message = `Asigna una computadora a la impresora ${keyLabel}`;
+                try {
+                    const { PrintJob } = getModels();
+                    const failedConfig = { ...printerConfig, printerName: routing.printerName || '' };
+                    await PrintJob.create({
+                        printerKey: keyLabel,
+                        printerConfig: JSON.stringify(failedConfig),
+                        printerType: routing.printerType || printerConfig.type || null,
+                        hexData,
+                        targetAgentId: null,
+                        status: 'failed',
+                        errorMessage: 'AGENT_REQUIRED',
+                        TenantId: tenantId
+                    });
+                } catch (dbErr) {
+                    console.error('[Printer Queue] Failed to persist AGENT_REQUIRED job:', dbErr.message);
+                }
+                return { success: false, error: 'AGENT_REQUIRED', message };
+            }
+            return { success: false, error: routing.error || 'disabled' };
+        }
+
+        const resolvedConfig = {
+            ...printerConfig,
+            type: routing.printerType,
+            printerName: routing.printerName,
+            agentId: routing.targetAgentId
+        };
 
         // Persist job to DB so it survives server restarts and agent disconnects
         try {
@@ -268,14 +325,15 @@ async function sendToPrinter(printerKey, printerConfig, hexData) {
             const job = await PrintJob.create({
                 printerKey: printerKey || 'caja',
                 printerConfig: JSON.stringify(resolvedConfig),
+                printerType: routing.printerType,
                 hexData,
-                targetAgentId: targetAgentId || null,
+                targetAgentId: routing.targetAgentId,
                 status: 'pending',
-                TenantId: resolvedConfig.TenantId || null
+                TenantId: tenantId
             });
-            console.log(`[Printer Queue] Saved print job #${job.id} to DB for agent '${targetAgentId || 'any'}' (${printerKey}).`);
-            // Notify any connected long-polling agent immediately
-            printEvent.emit('new_job');
+            console.log(`[Printer Queue] Saved print job #${job.id} to DB for tenant=${tenantId}, agent='${routing.targetAgentId || 'any-lan'}' (${printerKey}).`);
+            // Notify connected long-polling agents of this tenant immediately
+            emitNewJob(tenantId);
             return { success: true, queued: true, jobId: job.id };
         } catch (dbErr) {
             console.error('[Printer Queue] Failed to save job to DB:', dbErr.message);
