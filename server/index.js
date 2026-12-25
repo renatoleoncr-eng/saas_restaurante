@@ -52,130 +52,134 @@ const rouletteRoutes = require('./routes/roulette.routes');
 const tenantRoutes = require('./routes/tenant.routes');
 const superadminRoutes = require('./routes/superadmin.routes');
 
-// Router para rutas del agente de impresion (sin auth de usuario — proceso de sistema)
-const express_inner = require('express');
-const printerAgentRouter = express_inner.Router();
-const { claimJobs, requeueStaleJobs, ackPrintJob, onNewJob } = require('./utils/printer');
-const agentRegistry = require('./utils/agentRegistry');
-
-agentRegistry.startSweeper();
-
-let _lastRequeueAt = 0;
-const REQUEUE_THROTTLE_MS = 15000;
-
-async function maybeRequeueStaleJobs() {
-    const now = Date.now();
-    if (now - _lastRequeueAt < REQUEUE_THROTTLE_MS) return;
-    _lastRequeueAt = now;
-    try {
-        await requeueStaleJobs();
-    } catch (err) {
-        console.error('[PrintAgent] requeueStaleJobs error:', err.message);
-    }
-}
-
-printerAgentRouter.post('/config/printers/agent-ping', (req, res) => {
-    try {
-        const { agent, agentId, version, printers } = req.body || {};
-        if (agent === 'RestauranteAgentePrint') {
-            const id = (typeof agentId === 'string' && agentId.trim()) ? agentId.trim() : 'Agente-Desconocido';
-            agentRegistry.ping(req.tenant.id, {
-                agentId: id,
-                version: version || '0.0.0',
-                printers: Array.isArray(printers) ? printers : [],
-                authenticated: false
-            });
-            res.json({ success: true });
-        } else {
-            res.status(400).json({ error: 'Agente no reconocido.' });
-        }
-    } catch (err) {
-        console.error('[PrintAgent] agent-ping error:', err);
-        res.status(500).json({ error: 'Internal print agent error' });
-    }
-});
-
-// GET pending print jobs — long-polling, DB-backed, estrictamente aislado por tenant
-printerAgentRouter.get('/config/printers/pending', async (req, res) => {
-    try {
-        const tenantId = req.tenant.id;
-        const agentId = typeof req.query.agentId === 'string' ? req.query.agentId.trim() : '';
-
-        if (!agentId) {
-            return res.status(400).json({ error: 'agentId requerido.' });
-        }
-
-        // Verificar si este agente tiene solicitud de reinicio pendiente
-        if (agentRegistry.consumeRestart(tenantId, agentId)) {
-            return res.json({ restart: true, jobs: [] });
-        }
-
-        await maybeRequeueStaleJobs();
-
-        // Intento inmediato en DB (reclamo atómico por tenant + agente)
-        let jobs = await claimJobs({ tenantId, agentId });
-        if (jobs && jobs.length > 0) {
-            return res.json(jobs);
-        }
-
-        // Long-polling: espera hasta 8s por un nuevo job de ESTE tenant
-        let unsubscribe = () => {};
-        const handleNewJob = async () => {
-            try {
-                jobs = await claimJobs({ tenantId, agentId });
-                if (jobs && jobs.length > 0) {
-                    clearTimeout(timeoutId);
-                    unsubscribe();
-                    if (!res.headersSent) res.json(jobs);
-                }
-            } catch (err) {
-                console.error('[PrintAgent] long-poll claim error:', err.message);
-            }
-        };
-
-        const timeoutId = setTimeout(() => {
-            unsubscribe();
-            if (!res.headersSent) {
-                if (agentRegistry.consumeRestart(tenantId, agentId)) {
-                    return res.json({ restart: true, jobs: [] });
-                }
-                res.json([]);
-            }
-        }, 8000);
-
-        unsubscribe = onNewJob(tenantId, handleNewJob);
-
-        req.on('close', () => {
-            clearTimeout(timeoutId);
-            unsubscribe();
-        });
-
-    } catch (err) {
-        console.error('[PrintAgent] pending error:', err);
-        if (!res.headersSent) res.status(500).json({ error: 'Internal print agent error' });
-    }
-});
-
-// POST ack — el agente llama /api/config/printers/jobs/:id/ack (con el ID en la URL)
-printerAgentRouter.post('/config/printers/jobs/:id/ack', async (req, res) => {
-    try {
-        const jobId = parseInt(req.params.id, 10);
-        if (!Number.isFinite(jobId)) {
-            return res.status(400).json({ error: 'invalid_job_id' });
-        }
-        const { success, error: errorMsg } = req.body || {};
-        const found = await ackPrintJob(jobId, req.tenant.id, success !== false, errorMsg);
-        if (!found) {
-            return res.status(404).json({ error: 'job_not_found' });
-        }
-        res.json({ ok: true });
-    } catch (err) {
-        console.error('[PrintAgent] ack error:', err);
-        res.status(500).json({ error: 'Internal print agent error' });
-    }
-});
-
-
+// Router para rutas del agente de impresion (sin auth de usuario — proceso de sistema)
+const express_inner = require('express');
+const printerAgentRouter = express_inner.Router();
+const { claimJobs, requeueStaleJobs, ackPrintJob, onNewJob } = require('./utils/printer');
+const agentRegistry = require('./utils/agentRegistry');
+const { createAgentAuthMiddleware, getTenantAuthMode } = require('./utils/agentAuthRuntime');
+
+const agentAuthWithBind = createAgentAuthMiddleware({ requireAgentBind: true });
+const agentAuthTokenOnly = createAgentAuthMiddleware({ requireAgentBind: false });
+
+agentRegistry.startSweeper();
+
+let _lastRequeueAt = 0;
+const REQUEUE_THROTTLE_MS = 15000;
+
+async function maybeRequeueStaleJobs() {
+    const now = Date.now();
+    if (now - _lastRequeueAt < REQUEUE_THROTTLE_MS) return;
+    _lastRequeueAt = now;
+    try {
+        await requeueStaleJobs();
+    } catch (err) {
+        console.error('[PrintAgent] requeueStaleJobs error:', err.message);
+    }
+}
+
+printerAgentRouter.post('/config/printers/agent-ping', agentAuthWithBind, (req, res) => {
+    try {
+        const { agent, agentId, version, printers } = req.body || {};
+        if (agent === 'RestauranteAgentePrint') {
+            const id = (typeof agentId === 'string' && agentId.trim()) ? agentId.trim() : 'Agente-Desconocido';
+            agentRegistry.ping(req.tenant.id, {
+                agentId: id,
+                version: version || '0.0.0',
+                printers: Array.isArray(printers) ? printers : [],
+                authenticated: Boolean(req.agentAuth && req.agentAuth.authenticated)
+            });
+            res.json({ success: true });
+        } else {
+            res.status(400).json({ error: 'Agente no reconocido.' });
+        }
+    } catch (err) {
+        console.error('[PrintAgent] agent-ping error:', err);
+        res.status(500).json({ error: 'Internal print agent error' });
+    }
+});
+
+// GET pending print jobs — long-polling, DB-backed, estrictamente aislado por tenant
+printerAgentRouter.get('/config/printers/pending', agentAuthWithBind, async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const agentId = typeof req.query.agentId === 'string' ? req.query.agentId.trim() : '';
+
+        if (!agentId) {
+            return res.status(400).json({ error: 'agentId requerido.' });
+        }
+
+        // Verificar si este agente tiene solicitud de reinicio pendiente
+        if (agentRegistry.consumeRestart(tenantId, agentId)) {
+            return res.json({ restart: true, jobs: [] });
+        }
+
+        await maybeRequeueStaleJobs();
+
+        // Intento inmediato en DB (reclamo atómico por tenant + agente)
+        let jobs = await claimJobs({ tenantId, agentId });
+        if (jobs && jobs.length > 0) {
+            return res.json(jobs);
+        }
+
+        // Long-polling: espera hasta 8s por un nuevo job de ESTE tenant
+        let unsubscribe = () => {};
+        const handleNewJob = async () => {
+            try {
+                jobs = await claimJobs({ tenantId, agentId });
+                if (jobs && jobs.length > 0) {
+                    clearTimeout(timeoutId);
+                    unsubscribe();
+                    if (!res.headersSent) res.json(jobs);
+                }
+            } catch (err) {
+                console.error('[PrintAgent] long-poll claim error:', err.message);
+            }
+        };
+
+        const timeoutId = setTimeout(() => {
+            unsubscribe();
+            if (!res.headersSent) {
+                if (agentRegistry.consumeRestart(tenantId, agentId)) {
+                    return res.json({ restart: true, jobs: [] });
+                }
+                res.json([]);
+            }
+        }, 8000);
+
+        unsubscribe = onNewJob(tenantId, handleNewJob);
+
+        req.on('close', () => {
+            clearTimeout(timeoutId);
+            unsubscribe();
+        });
+
+    } catch (err) {
+        console.error('[PrintAgent] pending error:', err);
+        if (!res.headersSent) res.status(500).json({ error: 'Internal print agent error' });
+    }
+});
+
+// POST ack — el agente llama /api/config/printers/jobs/:id/ack (con el ID en la URL)
+printerAgentRouter.post('/config/printers/jobs/:id/ack', agentAuthTokenOnly, async (req, res) => {
+    try {
+        const jobId = parseInt(req.params.id, 10);
+        if (!Number.isFinite(jobId)) {
+            return res.status(400).json({ error: 'invalid_job_id' });
+        }
+        const { success, error: errorMsg } = req.body || {};
+        const found = await ackPrintJob(jobId, req.tenant.id, success !== false, errorMsg);
+        if (!found) {
+            return res.status(404).json({ error: 'job_not_found' });
+        }
+        res.json({ ok: true });
+    } catch (err) {
+        console.error('[PrintAgent] ack error:', err);
+        res.status(500).json({ error: 'Internal print agent error' });
+    }
+});
+
+
 const { Reservation } = require('./models');
 const { Op } = require('sequelize');
 
@@ -208,6 +212,8 @@ const corsOptions = {
 };
 
 const app = express();
+// Verified via VPS check: Cloudflare -> Nginx -> Express (2 proxy hops)
+app.set('trust proxy', 2);
 const server = http.createServer(app);
 const io = new Server(server, {
     cors: corsOptions
@@ -419,24 +425,36 @@ const sendPrintRawPs1 = (req, res) => {
 };
 const SLUG_RE = /^[a-z0-9-]+$/;
 
-const sendInstallerPs1 = (req, res) => {
-    const fs = require('fs');
-    const filePath = require('path').resolve(__dirname, '../instalar_servicio_impresion.ps1');
-    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Script no encontrado.' });
+const sendInstallerPs1 = async (req, res) => {
+    try {
+        const fs = require('fs');
+        const filePath = require('path').resolve(__dirname, '../instalar_servicio_impresion.ps1');
+        if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Script no encontrado.' });
 
-    let content = fs.readFileSync(filePath, 'utf8');
-    if (req.tenant && req.tenant.slug) {
-        if (!SLUG_RE.test(req.tenant.slug)) {
-            return res.status(400).json({ error: 'invalid_tenant_slug' });
+        let content = fs.readFileSync(filePath, 'utf8');
+        if (req.tenant && req.tenant.slug) {
+            const mode = await getTenantAuthMode(req.tenant.id);
+            if (mode === 'enforce') {
+                return res.status(403).json({
+                    code: 'AUTH_INSTALLER_REQUIRED',
+                    error: 'Este restaurante requiere descargar el instalador autenticado desde el panel.'
+                });
+            }
+            if (!SLUG_RE.test(req.tenant.slug)) {
+                return res.status(400).json({ error: 'invalid_tenant_slug' });
+            }
+            const baseDomain = (process.env.MAIN_DOMAIN || 'maksuites.com.pe').split(',')[0].trim();
+            const tenantUrl = `https://${req.tenant.slug}.${baseDomain}`;
+            content = content.replace(/__SERVER_URL__/g, tenantUrl);
         }
-        const baseDomain = (process.env.MAIN_DOMAIN || 'maksuites.com.pe').split(',')[0].trim();
-        const tenantUrl = `https://${req.tenant.slug}.${baseDomain}`;
-        content = content.replace(/__SERVER_URL__/g, tenantUrl);
-    }
 
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', 'attachment; filename="instalar_servicio_impresion.ps1"');
-    res.send(content);
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Disposition', 'attachment; filename="instalar_servicio_impresion.ps1"');
+        res.send(content);
+    } catch (err) {
+        console.error('[PrintAgent] sendInstallerPs1 error:', err);
+        res.status(500).json({ error: 'Internal print agent error' });
+    }
 };
 
 // URLs Nuevas (/api/agent/*)
