@@ -30,6 +30,10 @@ $ServerUrl  = "__SERVER_URL__"
 if ($ServerUrl -eq "__SERVER_" + "URL__" -or [string]::IsNullOrWhiteSpace($ServerUrl)) {
     $ServerUrl = "https://makala.maksuites.com.pe"
 }
+$AgentToken = "__AGENT_TOKEN__"
+if ($AgentToken -eq "__AGENT_" + "TOKEN__") {
+    $AgentToken = ""
+}
 $InstallDir = "$env:ProgramData\RestauranteAgente"
 $AgentFile  = "$InstallDir\print-agent.js"
 
@@ -165,6 +169,29 @@ try {
         Write-Host "[WARN] No se encontro print_raw.ps1 - la impresion directa a Windows puede no funcionar." -ForegroundColor Yellow
     }
 }
+
+# --- Escribir print-agent.config.json (UTF-8 sin BOM + ACL restringida) ---
+$cfgPath = Join-Path $InstallDir "print-agent.config.json"
+$finalToken = $AgentToken
+if ([string]::IsNullOrWhiteSpace($finalToken) -and (Test-Path $cfgPath)) {
+    try {
+        $prevRaw = [System.IO.File]::ReadAllText($cfgPath, [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF)
+        $prevCfg = $prevRaw | ConvertFrom-Json
+        if ($prevCfg -and -not [string]::IsNullOrWhiteSpace($prevCfg.token)) {
+            $finalToken = $prevCfg.token
+            Write-Host "[INFO] Conservando token existente en print-agent.config.json." -ForegroundColor Yellow
+        }
+    } catch { }
+}
+$cfgObj = [ordered]@{
+    serverUrl = $ServerUrl
+    token     = $finalToken
+}
+$cfgJson = $cfgObj | ConvertTo-Json -Compress
+[System.IO.File]::WriteAllText($cfgPath, $cfgJson, (New-Object System.Text.UTF8Encoding $false))
+# La tarea corre como S-1-5-18 (SYSTEM); SIDs independientes del idioma de Windows
+icacls $cfgPath /inheritance:r /grant:r "*S-1-5-18:(R)" "*S-1-5-32-544:(F)" | Out-Null
+Write-Host "[OK] Configuracion local guardada en print-agent.config.json." -ForegroundColor Green
 
 # --- Eliminar tarea anterior si existe ---
 $existing = schtasks /Query /TN $TaskName 2>&1
