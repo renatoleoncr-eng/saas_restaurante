@@ -908,6 +908,50 @@ const PrintJob = sequelize.define('PrintJob', {
     ]
 });
 
+// =============================================
+// PRINT AGENT TOKEN MODEL (Per-Agent Auth)
+// =============================================
+const PrintAgentToken = sequelize.define('PrintAgentToken', {
+    label: {
+        type: DataTypes.STRING(60),
+        allowNull: false
+    },
+    tokenHash: {
+        type: DataTypes.STRING(64),
+        allowNull: false
+    },
+    tokenPrefix: {
+        type: DataTypes.STRING(16),
+        allowNull: false
+    },
+    agentId: {
+        type: DataTypes.STRING(100),
+        allowNull: true
+    },
+    lastSeenAt: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    lastIp: {
+        type: DataTypes.STRING(45),
+        allowNull: true
+    },
+    revokedAt: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    createdBy: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+    }
+}, {
+    timestamps: true,
+    indexes: [
+        { unique: true, fields: ['tokenHash'] },
+        { fields: ['TenantId', 'revokedAt'] }
+    ]
+});
+
 // --- ASSOCIATIONS FOR NEW MODELS ---
 
 QrAccount.hasMany(Payment, { foreignKey: 'qr_id', as: 'Payments' });
@@ -925,7 +969,7 @@ const tenantScopedModels = [
     ProductMovement, Recipe, AuditLog, DailyMenu, Expense,
     ProductVariant, Payment, DrinkPromotion, DrinkPromotionItem,
     DrinkItemRecipe, CashSession, BillingConfig, Invoice,
-    QrAccount, PromotionGroup, Promotion, Setting, PrintJob
+    QrAccount, PromotionGroup, Promotion, Setting, PrintJob, PrintAgentToken
 ];
 
 tenantScopedModels.forEach(Model => {
@@ -1036,5 +1080,6 @@ module.exports = {
     PromotionGroup,
     Promotion,
     Setting,
-    PrintJob
+    PrintJob,
+    PrintAgentToken
 };
