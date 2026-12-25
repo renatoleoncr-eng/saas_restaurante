@@ -13,6 +13,13 @@ import { useModalBackHandler } from '../hooks/useModalBackHandler';
 import CharCount from './common/CharCount';
 import { humanizeErrorMessage } from '../utils/errorUtils';
 import { validateInvoiceForm, normalizeInvoicePayload } from '../utils/billingRules';
+import AgentTokensPanel from './AgentTokensPanel';
+import {
+    autoAssignAgent,
+    validatePrinterConfig,
+    parseWindowsPrinterOption,
+    formatQueueErrorMessage
+} from '../utils/printerConfigUtils';
 
 const WhatsAppIcon = ({ size = 16, className = "" }) => (
     <svg viewBox="0 0 24 24" width={size} height={size} className={className} fill="currentColor">
@@ -67,6 +74,9 @@ const BillingConfigModal = ({ onClose }) => {
     });
     const [testLoading, setTestLoading] = useState({});
     const [windowsPrinters, setWindowsPrinters] = useState([]);
+    const [connectedAgentsInfo, setConnectedAgentsInfo] = useState([]);
+    const [printerErrors, setPrinterErrors] = useState({});
+    const [queueErrors, setQueueErrors] = useState({});
     const [agentStatus, setAgentStatus] = useState('unknown'); // 'active' | 'inactive' | 'unknown'
     const [agentLatestVersion, setAgentLatestVersion] = useState(null);
     const [hasOutdatedAgent, setHasOutdatedAgent] = useState(false);
@@ -118,6 +128,25 @@ const BillingConfigModal = ({ onClose }) => {
         }
     };
 
+    const fetchPrinterQueue = async () => {
+        try {
+            const res = await axios.get('/api/config/printers/queue');
+            const jobs = Array.isArray(res.data) ? res.data : [];
+            const latestFailed = {};
+            for (const job of jobs) {
+                if (job.status === 'failed' && job.printerKey && !latestFailed[job.printerKey]) {
+                    latestFailed[job.printerKey] = {
+                        errorMessage: job.errorMessage || 'unknown error',
+                        createdAt: job.createdAt
+                    };
+                }
+            }
+            setQueueErrors(latestFailed);
+        } catch (_) {
+            // Non-blocking diagnostic fetch
+        }
+    };
+
     const checkAgentStatus = async () => {
         try {
             const res = await axios.get('/api/config/printers/agent-status');
@@ -127,28 +156,30 @@ const BillingConfigModal = ({ onClose }) => {
                 
                 // Extraer e identificar las impresoras de todas las PCs conectadas
                 const allPrinters = [];
+                const agentsList = Array.isArray(res.data.agents) ? res.data.agents : [];
                 let outdated = false;
-                if (res.data.agents) {
-                    res.data.agents.forEach(agent => {
-                        if (res.data.latestVersion && agent.version !== res.data.latestVersion) {
-                            outdated = true;
-                        }
-                        if (agent.printers) {
-                            agent.printers.forEach(p => {
-                                allPrinters.push(`[${agent.agentId}] ${p}`);
-                            });
-                        }
-                    });
-                }
+                agentsList.forEach(agent => {
+                    if (res.data.latestVersion && agent.version !== res.data.latestVersion) {
+                        outdated = true;
+                    }
+                    if (agent.printers) {
+                        agent.printers.forEach(p => {
+                            allPrinters.push(`[${agent.agentId}] ${p}`);
+                        });
+                    }
+                });
+                setConnectedAgentsInfo(agentsList);
                 setWindowsPrinters(allPrinters);
                 setHasOutdatedAgent(outdated);
             } else {
                 setAgentStatus('inactive');
+                setConnectedAgentsInfo([]);
                 setWindowsPrinters([]);
                 setHasOutdatedAgent(false);
             }
         } catch (err) {
             setAgentStatus('inactive');
+            setConnectedAgentsInfo([]);
             setWindowsPrinters([]);
             setHasOutdatedAgent(false);
         }
@@ -156,9 +187,18 @@ const BillingConfigModal = ({ onClose }) => {
 
     const handleSavePrinters = async (e) => {
         e.preventDefault();
+        const activeAgentIds = connectedAgentsInfo.map(a => a.agentId).filter(Boolean);
+        const normalized = autoAssignAgent(printers, activeAgentIds);
+        const validation = validatePrinterConfig(normalized, activeAgentIds);
+        if (!validation.valid) {
+            setPrinterErrors(validation.errors);
+            return;
+        }
+        setPrinterErrors({});
+        setPrinters(normalized);
         setLoading(true);
         try {
-            await axios.post('/api/config/printers', printers);
+            await axios.post('/api/config/printers', normalized);
             // Tambien guardamos el config para que se guarde el flag de habilitarImpresion
             await axios.put('/api/billing/config', config);
             if (setBillingConfig) setBillingConfig(config);
@@ -172,6 +212,11 @@ const BillingConfigModal = ({ onClose }) => {
 
     const handleTestPrinter = async (key) => {
         setTestLoading(prev => ({ ...prev, [key]: true }));
+        setPrinterErrors(prev => {
+            const next = { ...prev };
+            delete next[key];
+            return next;
+        });
         try {
             const res = await axios.post('/api/config/printers/test', {
                 printerKey: key,
@@ -179,9 +224,18 @@ const BillingConfigModal = ({ onClose }) => {
             });
             alert('✅ ' + res.data.message);
         } catch (err) {
-            alert('❌ Error de prueba: ' + (err.response?.data?.error || err.message));
+            const errCode = err.response?.data?.error;
+            if (err.response?.status === 409 && errCode === 'AGENT_REQUIRED') {
+                setPrinterErrors(prev => ({
+                    ...prev,
+                    [key]: err.response?.data?.details || 'Elige la computadora a la que está conectada esta impresora'
+                }));
+            } else {
+                alert('❌ Error de prueba: ' + (err.response?.data?.details || errCode || err.message));
+            }
         } finally {
             setTestLoading(prev => ({ ...prev, [key]: false }));
+            fetchPrinterQueue();
         }
     };
 
@@ -196,6 +250,7 @@ const BillingConfigModal = ({ onClose }) => {
         let interval;
         if (activeTab === 'printers') {
             checkAgentStatus();
+            fetchPrinterQueue();
             interval = setInterval(checkAgentStatus, 5000);
         }
         return () => {
@@ -1776,8 +1831,15 @@ const BillingConfigModal = ({ onClose }) => {
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                                 {['caja', 'cocina', 'barra'].map(key => {
                                     const prt = printers[key] || { type: 'disabled', path: '', printerName: '', agentId: '' };
-                                    
-                                    const activeAgents = [...new Set(windowsPrinters.map(p => p.match(/^\[(.*?)\]/)?.[1]).filter(Boolean))];
+                                    const activeAgents = connectedAgentsInfo.length > 0
+                                        ? connectedAgentsInfo
+                                        : [...new Set(windowsPrinters.map(p => p.match(/^\[(.*?)\]/)?.[1]).filter(Boolean))]
+                                            .map(agentId => ({ agentId, authenticated: true }));
+                                    const hasValidationError = Boolean(printerErrors[key]);
+                                    const lastQueueErr = queueErrors[key];
+                                    const winSelectValue = prt.agentId && prt.printerName && !prt.printerName.startsWith('[')
+                                        ? `[${prt.agentId}] ${prt.printerName}`
+                                        : (prt.printerName || '');
 
                                     return (
                                         <div key={key} className="bg-white border rounded-xl p-5 shadow-sm space-y-4 border-gray-200">
@@ -1796,6 +1858,7 @@ const BillingConfigModal = ({ onClose }) => {
                                                             ...prev,
                                                             [key]: { ...prev[key], type }
                                                         }));
+                                                        setPrinterErrors(prev => { const n = { ...prev }; delete n[key]; return n; });
                                                         if (type === 'windows_print') checkAgentStatus();
                                                     }}
                                                 >
@@ -1821,6 +1884,7 @@ const BillingConfigModal = ({ onClose }) => {
                                                                 ...prev,
                                                                 [key]: { ...prev[key], path }
                                                             }));
+                                                            setPrinterErrors(prev => { const n = { ...prev }; delete n[key]; return n; });
                                                         }}
                                                     />
                                                     <span className="text-[10px] text-gray-400 block">Ruta del puerto USB.</span>
@@ -1842,6 +1906,7 @@ const BillingConfigModal = ({ onClose }) => {
                                                                 ...prev,
                                                                 [key]: { ...prev[key], path }
                                                             }));
+                                                            setPrinterErrors(prev => { const n = { ...prev }; delete n[key]; return n; });
                                                         }}
                                                     />
                                                     <span className="text-[10px] text-gray-400 block">Dirección IP de la impresora en la red local.</span>
@@ -1854,13 +1919,18 @@ const BillingConfigModal = ({ onClose }) => {
                                                     {windowsPrinters.length > 0 ? (
                                                         <select
                                                             className="w-full px-3 py-2 border rounded-lg text-sm bg-white"
-                                                            value={prt.printerName || ''}
+                                                            value={winSelectValue}
                                                             onChange={(e) => {
-                                                                const printerName = e.target.value;
+                                                                const parsed = parseWindowsPrinterOption(e.target.value);
                                                                 setPrinters(prev => ({
                                                                     ...prev,
-                                                                    [key]: { ...prev[key], printerName }
+                                                                    [key]: {
+                                                                        ...prev[key],
+                                                                        agentId: parsed.agentId || prev[key]?.agentId || '',
+                                                                        printerName: parsed.printerName
+                                                                    }
                                                                 }));
+                                                                setPrinterErrors(prev => { const n = { ...prev }; delete n[key]; return n; });
                                                             }}
                                                         >
                                                             <option value="">-- Seleccionar impresora --</option>
@@ -1881,6 +1951,7 @@ const BillingConfigModal = ({ onClose }) => {
                                                                     ...prev,
                                                                     [key]: { ...prev[key], printerName }
                                                                 }));
+                                                                setPrinterErrors(prev => { const n = { ...prev }; delete n[key]; return n; });
                                                             }}
                                                         />
                                                     )}
@@ -1888,30 +1959,78 @@ const BillingConfigModal = ({ onClose }) => {
                                                 </div>
                                             )}
 
-                                            {prt.type !== 'disabled' && prt.type !== 'windows_print' && agentStatus === 'active' && activeAgents.length > 0 && (
+                                            {prt.type !== 'disabled' && (
                                                 <div className="space-y-1 animate-in fade-in duration-200 border-t pt-3 mt-3">
                                                     <label className="text-xs font-bold text-gray-500 uppercase flex items-center gap-1">
                                                         <span>Computadora (Agente)</span>
+                                                        {(prt.type === 'usb' || prt.type === 'windows_print') && (
+                                                            <span className="text-red-600" aria-label="obligatorio">*</span>
+                                                        )}
                                                     </label>
-                                                    <select
-                                                        className="w-full px-3 py-2 border rounded-lg text-sm bg-gray-50"
-                                                        value={prt.agentId || ''}
-                                                        onChange={(e) => {
-                                                            const agentId = e.target.value;
-                                                            setPrinters(prev => ({
-                                                                ...prev,
-                                                                [key]: { ...prev[key], agentId }
-                                                            }));
-                                                        }}
-                                                    >
-                                                        <option value="">Aleatorio (Cualquier PC)</option>
-                                                        {activeAgents.map(agent => (
-                                                            <option key={agent} value={agent}>{agent}</option>
-                                                        ))}
-                                                    </select>
+                                                    {prt.type === 'windows_print' && windowsPrinters.length > 0 ? (
+                                                        <div
+                                                            className={`w-full px-3 py-2 border rounded-lg text-sm font-mono bg-gray-50 ${
+                                                                hasValidationError ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'
+                                                            }`}
+                                                        >
+                                                            {prt.agentId ? (
+                                                                <span>
+                                                                    {prt.agentId}
+                                                                    {activeAgents.some(a => a.agentId === prt.agentId && a.authenticated === false)
+                                                                        ? ' ⚠ (sin token)'
+                                                                        : ''}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-gray-400">Se asigna al elegir la impresora</span>
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <select
+                                                            className={`w-full px-3 py-2 border rounded-lg text-sm bg-gray-50 ${
+                                                                hasValidationError ? 'border-red-500 ring-1 ring-red-400' : ''
+                                                            }`}
+                                                            value={prt.agentId || ''}
+                                                            onChange={(e) => {
+                                                                const agentId = e.target.value;
+                                                                setPrinters(prev => ({
+                                                                    ...prev,
+                                                                    [key]: { ...prev[key], agentId }
+                                                                }));
+                                                                setPrinterErrors(prev => { const n = { ...prev }; delete n[key]; return n; });
+                                                            }}
+                                                        >
+                                                            {prt.type === 'ethernet' ? (
+                                                                <option value="">Cualquier PC del local</option>
+                                                            ) : (
+                                                                <option value="">-- Seleccionar computadora --</option>
+                                                            )}
+                                                            {activeAgents.map(agent => (
+                                                                <option key={agent.agentId} value={agent.agentId}>
+                                                                    {agent.agentId}{agent.authenticated === false ? ' ⚠ (sin token)' : ''}
+                                                                </option>
+                                                            ))}
+                                                            {prt.agentId && !activeAgents.some(a => a.agentId === prt.agentId) && (
+                                                                <option value={prt.agentId}>{prt.agentId} (desconectada)</option>
+                                                            )}
+                                                        </select>
+                                                    )}
                                                     <span className="text-[10px] text-gray-400 block">
-                                                        Selecciona qué computadora enviará la orden a la impresora.
+                                                        {prt.type === 'ethernet'
+                                                            ? 'En red Ethernet cualquier PC del local puede enviar la impresión.'
+                                                            : 'Obligatorio en locales con varias PCs: indica qué computadora tiene el cable.'}
                                                     </span>
+                                                </div>
+                                            )}
+
+                                            {hasValidationError && (
+                                                <p role="alert" className="text-xs font-medium text-red-600">
+                                                    {printerErrors[key]}
+                                                </p>
+                                            )}
+
+                                            {lastQueueErr && (
+                                                <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-800">
+                                                    <strong>Último fallo:</strong> {formatQueueErrorMessage(lastQueueErr.errorMessage)}
                                                 </div>
                                             )}
 
@@ -1951,6 +2070,7 @@ const BillingConfigModal = ({ onClose }) => {
                             </div>
                         </form>
                     )}
+                    {activeTab === 'printers' && <AgentTokensPanel />}
                 </div>
             </div>
             {selectedAccountId && (
