@@ -26,7 +26,10 @@
 #>
 
 $TaskName   = "RestauranteAgentePrint"
-$ServerUrl  = "https://makala.maksuites.com.pe"
+$ServerUrl  = "__SERVER_URL__"
+if ($ServerUrl -eq "__SERVER_" + "URL__" -or [string]::IsNullOrWhiteSpace($ServerUrl)) {
+    $ServerUrl = "https://makala.maksuites.com.pe"
+}
 $InstallDir = "$env:ProgramData\RestauranteAgente"
 $AgentFile  = "$InstallDir\print-agent.js"
 

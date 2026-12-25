@@ -417,13 +417,26 @@ const sendPrintRawPs1 = (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="print_raw.ps1"');
     fs.createReadStream(filePath).pipe(res);
 };
+const SLUG_RE = /^[a-z0-9-]+$/;
+
 const sendInstallerPs1 = (req, res) => {
     const fs = require('fs');
     const filePath = require('path').resolve(__dirname, '../instalar_servicio_impresion.ps1');
     if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Script no encontrado.' });
+
+    let content = fs.readFileSync(filePath, 'utf8');
+    if (req.tenant && req.tenant.slug) {
+        if (!SLUG_RE.test(req.tenant.slug)) {
+            return res.status(400).json({ error: 'invalid_tenant_slug' });
+        }
+        const baseDomain = (process.env.MAIN_DOMAIN || 'maksuites.com.pe').split(',')[0].trim();
+        const tenantUrl = `https://${req.tenant.slug}.${baseDomain}`;
+        content = content.replace(/__SERVER_URL__/g, tenantUrl);
+    }
+
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('Content-Disposition', 'attachment; filename="instalar_servicio_impresion.ps1"');
-    fs.createReadStream(filePath).pipe(res);
+    res.send(content);
 };
 
 // URLs Nuevas (/api/agent/*)

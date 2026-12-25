@@ -277,7 +277,8 @@ async function sendToPrinter(printerKey, printerConfig, hexData) {
         return { success: false, error: 'disabled' };
     }
 
-    if (!isWindows) {
+    const useLocalWindowsDirect = isWindows && process.env.FORCE_PRINT_QUEUE !== 'true';
+    if (!useLocalWindowsDirect) {
         const tenantId = printerConfig.TenantId;
         if (!tenantId) {
             console.error(`[Printer Queue] TENANT_REQUIRED for printerKey='${printerKey || 'caja'}'`, new Error().stack);
