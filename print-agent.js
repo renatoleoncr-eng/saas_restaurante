@@ -166,6 +166,42 @@ function ackJob(jobId, success, errorMsg) {
     req.end();
 }
 
+const IPV4_PORT_RE = /^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)(:(\d{1,5}))?$/;
+
+function validateLocalJob(printerConfig) {
+    const type = (printerConfig.type || 'disabled').toLowerCase();
+    if (type === 'disabled') {
+        return 'printer disabled';
+    }
+    if (type === 'usb') {
+        const p = typeof printerConfig.path === 'string' ? printerConfig.path.trim() : '';
+        if (!p) return 'usb_path_empty';
+        return null;
+    }
+    if (type === 'ethernet' || type === 'network') {
+        const raw = typeof printerConfig.path === 'string' ? printerConfig.path.trim() : '';
+        const match = raw.match(IPV4_PORT_RE);
+        if (!match) return `invalid_ip:${raw}`;
+        if (match[5]) {
+            const port = parseInt(match[5], 10);
+            if (port < 1 || port > 65535) return `invalid_ip:${raw}`;
+        }
+        return null;
+    }
+    if (type === 'windows_print') {
+        const name = typeof printerConfig.printerName === 'string' ? printerConfig.printerName.trim() : '';
+        if (!name) return `printer_not_found_on_agent: @${os.hostname()}`;
+        if (cachedPrinters.length > 0) {
+            const found = cachedPrinters.some(p => p.toLowerCase() === name.toLowerCase());
+            if (!found) {
+                return `printer_not_found_on_agent:${name} @${os.hostname()}`;
+            }
+        }
+        return null;
+    }
+    return `invalid_printer_type:${type}`;
+}
+
 function processJobs(jobs) {
     if (jobs.length === 0) {
         isPolling = false;
@@ -179,9 +215,10 @@ function processJobs(jobs) {
     
     log(`[PRINT] Procesando trabajo #${job.id} (Key: ${job.printerKey || 'caja'}) -> ${ptype}`);
 
-    if (ptype === 'DISABLED') {
-        log(`[WARN] Trabajo #${job.id} omitido porque la impresora local está deshabilitada.`);
-        ackJob(job.id, false, 'printer disabled');
+    const precheckError = validateLocalJob(printerConfig);
+    if (precheckError) {
+        log(`[WARN] Trabajo #${job.id} rechazado en precheck local: ${precheckError}`);
+        ackJob(job.id, false, precheckError);
         setTimeout(() => processJobs(jobs), 300);
         return;
     }
