@@ -1,12 +1,12 @@
 const express = require('express');
 const router = express.Router();
-const { RestaurantConfig, Setting } = require('../models');
-const { EscPosBuilder, sendToPrinter, getPendingJobs, getPendingJobsForPrinters, ackPrintJob, cleanupOldPrintJobs, printEvent, formatPrinterDate, invalidatePrinterConfigCache } = require('../utils/printer');
+const { RestaurantConfig, Setting, PrintJob } = require('../models');
+const { EscPosBuilder, sendToPrinter, cleanupOldPrintJobs, formatPrinterDate, invalidatePrinterConfigCache } = require('../utils/printer');
+const agentRegistry = require('../utils/agentRegistry');
 
-// Run cleanup on startup
-setTimeout(cleanupOldPrintJobs, 5000);
-// Also run daily cleanup
-setInterval(cleanupOldPrintJobs, 24 * 60 * 60 * 1000);
+// Run cleanup on startup and daily (unref'd so tests/shutdown never hang)
+setTimeout(cleanupOldPrintJobs, 5000).unref();
+setInterval(cleanupOldPrintJobs, 24 * 60 * 60 * 1000).unref();
 
 // Read expected agent version from print-agent.js — single source of truth.
 // Bump AGENT_VERSION inside print-agent.js when a reinstall is needed.
@@ -115,7 +115,16 @@ router.post('/config/printers', async (req, res) => {
 // POST test printer
 router.post('/config/printers/test', async (req, res) => {
     try {
-        const { printerKey, type, path, printerName, agentId } = req.body;
+        const VALID_KEYS = ['caja', 'cocina', 'barra'];
+        const rawKey = typeof req.body.printerKey === 'string' ? req.body.printerKey.trim().toLowerCase() : '';
+        if (!VALID_KEYS.includes(rawKey)) {
+            return res.status(400).json({ error: 'printerKey invalido. Debe ser caja, cocina o barra.' });
+        }
+
+        const type = typeof req.body.type === 'string' ? req.body.type.trim().toLowerCase() : '';
+        const cleanPath = typeof req.body.path === 'string' ? req.body.path.trim().slice(0, 255) : '';
+        const cleanPrinterName = typeof req.body.printerName === 'string' ? req.body.printerName.trim().slice(0, 255) : '';
+        const cleanAgentId = typeof req.body.agentId === 'string' ? req.body.agentId.trim().slice(0, 100) : '';
         
         if (!type || type === 'disabled') {
             return res.status(400).json({ error: 'La impresora esta deshabilitada. Activala primero.' });
@@ -125,25 +134,36 @@ router.post('/config/printers/test', async (req, res) => {
         const builder = new EscPosBuilder().init();
         builder.alignCenter().doubleSize().bold().line("PRUEBA DE IMPRESION").doubleSize(false).bold(false).feed(1);
         builder.alignLeft();
-        builder.line(`Impresora: ${printerKey.toUpperCase()}`);
+        builder.line(`Impresora: ${rawKey.toUpperCase()}`);
         builder.line(`Tipo de Puerto: ${type}`);
         if (type === 'usb') {
-            builder.line(`USB Path: ${path}`);
+            builder.line(`USB Path: ${cleanPath}`);
         } else if (type === 'ethernet') {
-            builder.line(`IP Impresora: ${path}`);
+            builder.line(`IP Impresora: ${cleanPath}`);
         } else {
-            builder.line(`Nombre Windows: ${printerName}`);
+            builder.line(`Nombre Windows: ${cleanPrinterName}`);
         }
         builder.line(`Fecha de Prueba: ${formatPrinterDate(new Date())}`);
         builder.line("-".repeat(42));
         builder.bold().line("SI PUEDES LEER ESTO, LA IMPRESION").line("HA SIDO CONFIGURADA CORRECTAMENTE!").bold(false);
         builder.line("-".repeat(42)).feed(4).cut();
 
-        const config = { type, path, printerName, agentId };
-        const result = await sendToPrinter(printerKey, config, builder.toHex());
+        const config = {
+            type,
+            path: cleanPath,
+            printerName: cleanPrinterName,
+            agentId: cleanAgentId || undefined,
+            TenantId: req.tenant.id
+        };
+        const result = await sendToPrinter(rawKey, config, builder.toHex());
 
         if (result.success) {
             res.json({ success: true, message: 'Prueba enviada con exito!' });
+        } else if (result.error === 'AGENT_REQUIRED') {
+            res.status(409).json({
+                error: 'AGENT_REQUIRED',
+                details: result.message || `Asigna una computadora a la impresora ${rawKey}`
+            });
         } else {
             res.status(500).json({ error: 'Fallo el envio a la impresora.', details: result.error || result.stderr });
         }
@@ -152,62 +172,16 @@ router.post('/config/printers/test', async (req, res) => {
     }
 });
 
-// GET pending print jobs for local print agent (long-polling, DB-backed)
-router.get('/config/printers/pending', async (req, res) => {
+// GET recent print jobs for this tenant (diagnostic visibility without hexData)
+router.get('/config/printers/queue', async (req, res) => {
     try {
-        const { printers, agentId } = req.query;
-        let keys = null;
-        if (printers) {
-            keys = printers.split(',').map(p => p.trim().toLowerCase()).filter(Boolean);
-        }
-
-        const fetchJobs = async () => {
-            if (keys) return getPendingJobsForPrinters(keys, agentId);
-            return getPendingJobs(agentId);
-        };
-
-        // Check DB immediately
-        let jobs = await fetchJobs();
-        if (jobs && jobs.length > 0) {
-            return res.json(jobs);
-        }
-
-        // Long-polling: wait up to 8s for a new job event
-        const onNewJob = async () => {
-            try {
-                jobs = await fetchJobs();
-                if (jobs && jobs.length > 0) {
-                    clearTimeout(timeoutId);
-                    printEvent.removeListener('new_job', onNewJob);
-                    if (!res.headersSent) res.json(jobs);
-                }
-            } catch (_) {}
-        };
-
-        const timeoutId = setTimeout(() => {
-            printEvent.removeListener('new_job', onNewJob);
-            if (!res.headersSent) res.json([]);
-        }, 8000);
-
-        printEvent.on('new_job', onNewJob);
-
-        req.on('close', () => {
-            clearTimeout(timeoutId);
-            printEvent.removeListener('new_job', onNewJob);
+        const jobs = await PrintJob.findAll({
+            attributes: ['id', 'printerKey', 'status', 'errorMessage', 'attempts', 'targetAgentId', 'createdAt'],
+            where: { TenantId: req.tenant.id },
+            order: [['createdAt', 'DESC'], ['id', 'DESC']],
+            limit: 20
         });
-
-    } catch (err) {
-        if (!res.headersSent) res.status(500).json({ error: err.message });
-    }
-});
-
-// POST acknowledge a print job (agent confirms success or failure)
-router.post('/config/printers/jobs/:id/ack', async (req, res) => {
-    try {
-        const { id } = req.params;
-        const { success, error: errorMsg } = req.body;
-        await ackPrintJob(parseInt(id, 10), success !== false, errorMsg);
-        res.json({ ok: true });
+        res.json(jobs);
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -285,62 +259,22 @@ router.get('/config/printers/print-raw-ps1', (req, res) => {
     fs.createReadStream(filePath).pipe(res);
 });
 
-// Variable global efímera para rastrear múltiples agentes
-global.connectedAgents = global.connectedAgents || {};
-
-// POST ping from local print agent
-router.post('/config/printers/agent-ping', (req, res) => {
-    try {
-        const { agent, agentId, version, printers } = req.body;
-        if (agent === 'RestauranteAgentePrint') {
-            const id = agentId || 'Agente-Desconocido';
-            global.connectedAgents[id] = {
-                lastSeen: Date.now(),
-                version: version || '0.0.0',
-                printers: Array.isArray(printers) ? printers : []
-            };
-            res.json({ success: true });
-        } else {
-            res.status(400).json({ error: 'Agente no reconocido.' });
-        }
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// POST solicitar reinicio de un agente especifico — la UI llama esto, el agente lo recibe en el proximo /pending
+// POST solicitar reinicio de un agente especifico del tenant — el agente lo recibe en el proximo /pending
 router.post('/config/printers/agents/:agentId/restart', (req, res) => {
     try {
         const { agentId } = req.params;
         if (!agentId) return res.status(400).json({ error: 'agentId requerido.' });
-        global.agentRestartRequested = global.agentRestartRequested || new Set();
-        global.agentRestartRequested.add(agentId);
+        agentRegistry.requestRestart(req.tenant.id, agentId);
         res.json({ ok: true, message: `Reinicio solicitado para ${agentId}. Se aplicara en el proximo ciclo del agente.` });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
-// GET status for frontend dashboard
+// GET status for frontend dashboard (estrictamente filtrado por tenant)
 router.get('/config/printers/agent-status', (req, res) => {
     try {
-        const now = Date.now();
-        const activeAgents = [];
-        
-        // Filtrar agentes que hicieron ping en los ultimos 15 segundos
-        Object.keys(global.connectedAgents).forEach(id => {
-            if ((now - global.connectedAgents[id].lastSeen) < 15000) {
-                activeAgents.push({
-                    agentId: id,
-                    version: global.connectedAgents[id].version,
-                    printers: global.connectedAgents[id].printers
-                });
-            } else {
-                // Clean up dead agents
-                delete global.connectedAgents[id];
-            }
-        });
-
+        const activeAgents = agentRegistry.listActive(req.tenant.id);
         res.json({
             active: activeAgents.length > 0,
             agents: activeAgents,
