@@ -21,15 +21,21 @@ const scriptPath = path.join(__dirname, 'server', 'utils', 'print_raw.ps1');
 const logFile    = path.join(__dirname, 'print-agent.log');
 // Bump this version ONLY when print-agent.js has changes that require reinstalling the service.
 // The server reads this value directly from this file to know what version to expect.
-// v1.3.1 - Fix print loop duplicates
-const AGENT_VERSION = "1.3.1";
+// v1.4.0 - ping 10s, jitter, precheck local, config & Bearer auth
+const AGENT_VERSION = "1.4.0";
 
 
 // Backoff settings for when server is unreachable
 const POLL_INTERVAL_OK    = 0;     // reconnect immediately — long-poll already provides the throttle
 const POLL_INTERVAL_ERR   = 1000;  // 1s on first error
-const POLL_INTERVAL_MAX   = 5000;  // max 5s backoff
+const POLL_INTERVAL_MAX   = 30000; // max 30s backoff
+const PING_INTERVAL_MS    = 10000; // 10s heartbeat (10x less load than 1s)
 let   currentPollInterval = POLL_INTERVAL_OK;
+
+function nextErrorDelay() {
+    currentPollInterval = Math.min((currentPollInterval * 2) || POLL_INTERVAL_ERR, POLL_INTERVAL_MAX);
+    return currentPollInterval + Math.floor(Math.random() * 1000);
+}
 
 // Watchdog: rastrea el ultimo intento de poll para detectar si el loop se rompio
 let lastPollAttempt = Date.now();
@@ -91,10 +97,10 @@ function poll() {
         res.on('data', (chunk) => { data += chunk; });
         res.on('end', () => {
             if (res.statusCode !== 200) {
-                log(`[WARN] Servidor retorno estado ${res.statusCode}. Reintentando en ${currentPollInterval / 1000}s...`);
-                currentPollInterval = Math.min(currentPollInterval * 2, POLL_INTERVAL_MAX);
+                const delay = nextErrorDelay();
+                log(`[WARN] Servidor retorno estado ${res.statusCode}. Reintentando en ${(delay / 1000).toFixed(1)}s...`);
                 isPolling = false;
-                setTimeout(poll, currentPollInterval);
+                setTimeout(poll, delay);
                 return;
             }
 
@@ -133,10 +139,10 @@ function poll() {
     });
 
     req.on('error', (err) => {
-        currentPollInterval = Math.min(currentPollInterval * 2 || POLL_INTERVAL_ERR, POLL_INTERVAL_MAX);
-        log(`[WARN] Sin conexion (${err.message}). Reintentando en ${currentPollInterval / 1000}s...`);
+        const delay = nextErrorDelay();
+        log(`[WARN] Sin conexion (${err.message}). Reintentando en ${(delay / 1000).toFixed(1)}s...`);
         isPolling = false;
-        setTimeout(poll, currentPollInterval);
+        setTimeout(poll, delay);
     });
 }
 
@@ -282,9 +288,11 @@ function pingServer() {
     req.end();
 }
 
-// Iniciar reporte a la nube (ping liviano) cada 1 segundo
-setInterval(pingServer, 1000);
-pingServer();
+// Iniciar reporte a la nube (ping liviano) cada 10 segundos con jitter inicial aleatorio
+setTimeout(() => {
+    pingServer();
+    setInterval(pingServer, PING_INTERVAL_MS);
+}, Math.floor(Math.random() * 2000));
 
 // Start polling
 poll();
