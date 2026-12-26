@@ -1,10 +1,11 @@
 const express = require('express');
 const router = express.Router();
-const { RestaurantConfig, Setting, PrintJob, PrintAgentToken } = require('../models');
+const { RestaurantConfig, Setting, PrintJob, PrintAgentToken, PrintAgentPairingCode } = require('../models');
 const { requireRole } = require('../middleware/auth.middleware');
 const { EscPosBuilder, sendToPrinter, cleanupOldPrintJobs, formatPrinterDate, invalidatePrinterConfigCache } = require('../utils/printer');
 const agentRegistry = require('../utils/agentRegistry');
 const { generateToken } = require('../utils/agentAuth');
+const { generatePairingCode } = require('../utils/agentPairing');
 const { verifier, getTenantAuthMode, invalidateTenantAuthMode } = require('../utils/agentAuthRuntime');
 
 const MAX_ACTIVE_TOKENS_PER_TENANT = 20;
@@ -245,6 +246,34 @@ router.get('/config/printers/agent-status', (req, res) => {
 // =============================================
 // ADMIN API: PRINT AGENT TOKENS & AUTH MODE
 // =============================================
+
+// POST create a 10-minute one-time 6-character pairing code for the universal .exe installer
+router.post('/config/printers/pairing-code', requireRole('admin'), async (req, res) => {
+    try {
+        const rawLabel = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 60) : '';
+        const label = rawLabel || 'PC Restaurante';
+
+        const { code, codeHash } = generatePairingCode();
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+        await PrintAgentPairingCode.create({
+            codeHash,
+            label,
+            expiresAt,
+            createdBy: req.user?.id || null,
+            TenantId: req.tenant.id
+        });
+
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(201).json({
+            code,
+            expiresAt: expiresAt.toISOString(),
+            label
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
 
 // POST create a new per-agent token (secret returned ONCE)
 router.post('/config/printers/agent-tokens', requireRole('admin'), async (req, res) => {

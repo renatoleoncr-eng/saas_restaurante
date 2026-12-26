@@ -57,7 +57,10 @@ const express_inner = require('express');
 const printerAgentRouter = express_inner.Router();
 const { claimJobs, requeueStaleJobs, ackPrintJob, onNewJob } = require('./utils/printer');
 const agentRegistry = require('./utils/agentRegistry');
-const { createAgentAuthMiddleware, getTenantAuthMode } = require('./utils/agentAuthRuntime');
+const { createAgentAuthMiddleware, getTenantAuthMode, verifier: agentTokenVerifier } = require('./utils/agentAuthRuntime');
+const { parseBearer } = require('./utils/agentAuth');
+const { createPairHandler } = require('./utils/agentPairing');
+const agentPairHandler = createPairHandler();
 
 const agentAuthWithBind = createAgentAuthMiddleware({ requireAgentBind: true });
 const agentAuthTokenOnly = createAgentAuthMiddleware({ requireAgentBind: false });
@@ -435,10 +438,15 @@ const sendInstallerPs1 = async (req, res) => {
         if (req.tenant && req.tenant.slug) {
             const mode = await getTenantAuthMode(req.tenant.id);
             if (mode === 'enforce') {
-                return res.status(403).json({
-                    code: 'AUTH_INSTALLER_REQUIRED',
-                    error: 'Este restaurante requiere descargar el instalador autenticado desde el panel.'
-                });
+                // Allow download in enforce mode ONLY if caller presents a valid Bearer token for this tenant (universal .exe flow)
+                const rawToken = parseBearer(req.headers['authorization']);
+                const check = rawToken ? await agentTokenVerifier.verify(rawToken, req.tenant.id) : { ok: false };
+                if (!check.ok) {
+                    return res.status(403).json({
+                        code: 'AUTH_INSTALLER_REQUIRED',
+                        error: 'Este restaurante requiere descargar el instalador autenticado desde el panel.'
+                    });
+                }
             }
             if (!SLUG_RE.test(req.tenant.slug)) {
                 return res.status(400).json({ error: 'invalid_tenant_slug' });
@@ -458,6 +466,7 @@ const sendInstallerPs1 = async (req, res) => {
 };
 
 // URLs Nuevas (/api/agent/*)
+app.post('/api/agent/pair', agentPairHandler);
 app.get('/api/agent/setup-exe', sendAgentSetupExe);
 app.get('/api/agent/agent-js', sendAgentJs);
 app.get('/api/agent/print-raw-ps1', sendPrintRawPs1);
