@@ -952,6 +952,38 @@ const PrintAgentToken = sequelize.define('PrintAgentToken', {
     ]
 });
 
+// =============================================
+// PRINT AGENT PAIRING CODE MODEL (One-Time 6-Char Code)
+// =============================================
+const PrintAgentPairingCode = sequelize.define('PrintAgentPairingCode', {
+    codeHash: {
+        type: DataTypes.STRING(64),
+        allowNull: false
+    },
+    label: {
+        type: DataTypes.STRING(60),
+        allowNull: false
+    },
+    expiresAt: {
+        type: DataTypes.DATE,
+        allowNull: false
+    },
+    usedAt: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
+    createdBy: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+    }
+}, {
+    timestamps: true,
+    indexes: [
+        { unique: true, fields: ['codeHash'] },
+        { fields: ['TenantId', 'expiresAt'] }
+    ]
+});
+
 // --- ASSOCIATIONS FOR NEW MODELS ---
 
 QrAccount.hasMany(Payment, { foreignKey: 'qr_id', as: 'Payments' });
@@ -969,7 +1001,7 @@ const tenantScopedModels = [
     ProductMovement, Recipe, AuditLog, DailyMenu, Expense,
     ProductVariant, Payment, DrinkPromotion, DrinkPromotionItem,
     DrinkItemRecipe, CashSession, BillingConfig, Invoice,
-    QrAccount, PromotionGroup, Promotion, Setting, PrintJob, PrintAgentToken
+    QrAccount, PromotionGroup, Promotion, Setting, PrintJob, PrintAgentToken, PrintAgentPairingCode
 ];
 
 tenantScopedModels.forEach(Model => {
@@ -1081,5 +1113,6 @@ module.exports = {
     Promotion,
     Setting,
     PrintJob,
-    PrintAgentToken
+    PrintAgentToken,
+    PrintAgentPairingCode
 };
