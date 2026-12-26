@@ -26,11 +26,11 @@
 #>
 
 $TaskName   = "RestauranteAgentePrint"
-$ServerUrl  = "__SERVER_URL__"
+$ServerUrl  = if (-not [string]::IsNullOrWhiteSpace($env:PRINT_AGENT_INSTALL_URL)) { $env:PRINT_AGENT_INSTALL_URL.Trim() } else { "__SERVER_URL__" }
 if ($ServerUrl -eq "__SERVER_" + "URL__" -or [string]::IsNullOrWhiteSpace($ServerUrl)) {
     $ServerUrl = "https://makala.maksuites.com.pe"
 }
-$AgentToken = "__AGENT_TOKEN__"
+$AgentToken = if (-not [string]::IsNullOrWhiteSpace($env:PRINT_AGENT_INSTALL_TOKEN)) { $env:PRINT_AGENT_INSTALL_TOKEN.Trim() } else { "__AGENT_TOKEN__" }
 if ($AgentToken -eq "__AGENT_" + "TOKEN__") {
     $AgentToken = ""
 }
