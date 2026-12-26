@@ -213,57 +213,8 @@ router.get('/config/printers/windows-list', (req, res) => {
     });
 });
 
-// GET download the print agent installer script (instalar_servicio_impresion.ps1)
-router.get('/config/printers/agent-download', (req, res) => {
-    const fs = require('fs');
-    const path = require('path');
-    const scriptPath = path.resolve(__dirname, '../../instalar_servicio_impresion.ps1');
-    if (!fs.existsSync(scriptPath)) {
-        return res.status(404).json({ error: 'Script de instalacion no encontrado en el servidor.' });
-    }
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', 'attachment; filename="instalar_servicio_impresion.ps1"');
-    fs.createReadStream(scriptPath).pipe(res);
-});
-
-// GET download the graphical agent installer (MakalaAgentSetup.exe)
-router.get('/config/printers/agent-setup-exe', (req, res) => {
-    const fs = require('fs');
-    const path = require('path');
-    const exePath = path.resolve(__dirname, '../bin/MakalaAgentSetup.exe');
-    if (!fs.existsSync(exePath)) {
-        return res.status(404).json({ error: 'Instalador .exe no encontrado en el servidor.' });
-    }
-    res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
-    res.setHeader('Content-Disposition', 'attachment; filename="MakalaAgentSetup.exe"');
-    fs.createReadStream(exePath).pipe(res);
-});
-
-// GET download print-agent.js (el agente en sí, para instalación automática en nuevas PCs)
-router.get('/config/printers/agent-js', (req, res) => {
-    const fs = require('fs');
-    const path = require('path');
-    const filePath = path.resolve(__dirname, '../../print-agent.js');
-    if (!fs.existsSync(filePath)) {
-        return res.status(404).json({ error: 'print-agent.js no encontrado en el servidor.' });
-    }
-    res.setHeader('Content-Type', 'application/javascript');
-    res.setHeader('Content-Disposition', 'attachment; filename="print-agent.js"');
-    fs.createReadStream(filePath).pipe(res);
-});
-
-// GET download print_raw.ps1 (script auxiliar de impresion directa)
-router.get('/config/printers/print-raw-ps1', (req, res) => {
-    const fs = require('fs');
-    const path = require('path');
-    const filePath = path.resolve(__dirname, '../utils/print_raw.ps1');
-    if (!fs.existsSync(filePath)) {
-        return res.status(404).json({ error: 'print_raw.ps1 no encontrado en el servidor.' });
-    }
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', 'attachment; filename="print_raw.ps1"');
-    fs.createReadStream(filePath).pipe(res);
-});
+// Note: Public agent download routes (/agent-download, /agent-setup-exe, /agent-js, /print-raw-ps1)
+// are served directly in server/index.js before authMiddleware.
 
 // POST solicitar reinicio de un agente especifico del tenant — el agente lo recibe en el proximo /pending
 router.post('/config/printers/agents/:agentId/restart', (req, res) => {

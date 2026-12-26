@@ -1840,6 +1840,7 @@ const BillingConfigModal = ({ onClose }) => {
                                     const winSelectValue = prt.agentId && prt.printerName && !prt.printerName.startsWith('[')
                                         ? `[${prt.agentId}] ${prt.printerName}`
                                         : (prt.printerName || '');
+                                    const displayWinAgentId = prt.agentId || parseWindowsPrinterOption(prt.printerName).agentId;
 
                                     return (
                                         <div key={key} className="bg-white border rounded-xl p-5 shadow-sm space-y-4 border-gray-200">
@@ -1973,10 +1974,10 @@ const BillingConfigModal = ({ onClose }) => {
                                                                 hasValidationError ? 'border-red-500 ring-1 ring-red-400' : 'border-gray-200'
                                                             }`}
                                                         >
-                                                            {prt.agentId ? (
+                                                            {displayWinAgentId ? (
                                                                 <span>
-                                                                    {prt.agentId}
-                                                                    {activeAgents.some(a => a.agentId === prt.agentId && a.authenticated === false)
+                                                                    {displayWinAgentId}
+                                                                    {activeAgents.some(a => a.agentId === displayWinAgentId && a.authenticated === false)
                                                                         ? ' ⚠ (sin token)'
                                                                         : ''}
                                                                 </span>

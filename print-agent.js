@@ -53,6 +53,7 @@ const POLL_INTERVAL_ERR   = 1000;  // 1s on first error
 const POLL_INTERVAL_MAX   = 30000; // max 30s backoff
 const PING_INTERVAL_MS    = 10000; // 10s heartbeat (10x less load than 1s)
 let   currentPollInterval = POLL_INTERVAL_OK;
+let   authBackoffUntil    = 0;
 
 function nextErrorDelay() {
     currentPollInterval = Math.min((currentPollInterval * 2) || POLL_INTERVAL_ERR, POLL_INTERVAL_MAX);
@@ -121,6 +122,7 @@ function poll() {
             if (res.statusCode === 401) {
                 log('[AUTH] El servidor rechazó el token (revocado o inválido). Reintento en 60s');
                 const delay = 60000 + Math.floor(Math.random() * 1000);
+                authBackoffUntil = Date.now() + delay;
                 isPolling = false;
                 setTimeout(poll, delay);
                 return;
@@ -128,6 +130,7 @@ function poll() {
             if (res.statusCode === 429) {
                 const retrySec = parseInt(res.headers['retry-after'], 10);
                 const delay = (Number.isFinite(retrySec) && retrySec > 0 ? retrySec : 60) * 1000 + Math.floor(Math.random() * 1000);
+                authBackoffUntil = Date.now() + delay;
                 log(`[WARN] Rate limit (429). Reintentando en ${(delay / 1000).toFixed(1)}s...`);
                 isPolling = false;
                 setTimeout(poll, delay);
@@ -328,6 +331,7 @@ setInterval(fetchPrinters, 5 * 60 * 1000);
 fetchPrinters();
 
 function pingServer() {
+    if (Date.now() < authBackoffUntil) return;
     const payload = JSON.stringify({
         agent: 'RestauranteAgentePrint',
         agentId: os.hostname(),
@@ -346,7 +350,13 @@ function pingServer() {
 
     const client = url.startsWith('https') ? https : http;
     const req = client.request(url, options, (res) => {
-        // Ignore response, just keep pinging silently
+        if (res.statusCode === 401) {
+            authBackoffUntil = Date.now() + 60000 + Math.floor(Math.random() * 1000);
+        } else if (res.statusCode === 429) {
+            const retrySec = parseInt(res.headers['retry-after'], 10);
+            const delay = (Number.isFinite(retrySec) && retrySec > 0 ? retrySec : 60) * 1000 + Math.floor(Math.random() * 1000);
+            authBackoffUntil = Date.now() + delay;
+        }
         res.resume();
     });
 

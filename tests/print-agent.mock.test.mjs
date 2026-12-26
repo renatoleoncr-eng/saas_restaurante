@@ -172,13 +172,20 @@ describe('print-agent v1.4.0 local precheck & Bearer auth', () => {
         }
     });
 
-    it('backs off ~60s on 401 (only 1 poll in 2.5s) and logs [AUTH] without leaking token', async () => {
+    it('backs off ~60s on 401 (only 1 poll & <=1 ping in 2.5s) and logs [AUTH] without leaking token', async () => {
         const { tempDir, tempAgent } = createTempAgentDir();
         let pendingCalls = 0;
+        let pingCalls = 0;
 
         const { server, url } = await startMockServer((req, res) => {
             if (req.url.startsWith('/api/config/printers/pending')) {
                 pendingCalls++;
+                res.writeHead(401, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ code: 'AGENT_TOKEN_INVALID' }));
+                return;
+            }
+            if (req.url === '/api/config/printers/agent-ping') {
+                pingCalls++;
                 res.writeHead(401, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ code: 'AGENT_TOKEN_INVALID' }));
                 return;
@@ -196,6 +203,7 @@ describe('print-agent v1.4.0 local precheck & Bearer auth', () => {
         try {
             await new Promise(r => setTimeout(r, 2500));
             assert.equal(pendingCalls, 1, `Expected 1 poll on 401 backoff, got ${pendingCalls}`);
+            assert.ok(pingCalls <= 1, `Expected <=1 ping on 401 backoff, got ${pingCalls}`);
 
             const logContent = fs.readFileSync(path.join(tempDir, 'print-agent.log'), 'utf8');
             assert.ok(logContent.includes('[AUTH]'), 'Expected [AUTH] message in log');

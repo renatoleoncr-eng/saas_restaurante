@@ -49,6 +49,18 @@ export function autoAssignAgent(printers = {}, activeAgentIds = []) {
     for (const key of PRINTER_KEYS) {
         const current = printers[key] || { type: 'disabled', path: '', printerName: '', agentId: '' };
         const copy = { ...current };
+
+        // Normalize legacy "[HOST] PrinterName" format before checking/assigning agentId
+        if (copy.type === 'windows_print' && typeof copy.printerName === 'string') {
+            const parsed = parseWindowsPrinterOption(copy.printerName);
+            if (parsed.agentId) {
+                copy.printerName = parsed.printerName;
+                if (!(typeof copy.agentId === 'string' && copy.agentId.trim())) {
+                    copy.agentId = parsed.agentId;
+                }
+            }
+        }
+
         if (
             active.length === 1 &&
             (copy.type === 'usb' || copy.type === 'windows_print') &&

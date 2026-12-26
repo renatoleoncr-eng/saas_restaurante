@@ -127,4 +127,15 @@ describe('printerConfigUtils', () => {
         assert.equal(formatQueueErrorMessage('usb_path_empty'), 'La ruta del puerto USB está vacía');
         assert.ok(formatQueueErrorMessage('invalid_ip:bad').includes('Dirección IP inválida'));
     });
+
+    it('normalizes legacy "[HOST] Name" windows_print config so saving with 2+ agents succeeds (D1)', () => {
+        const normalized = autoAssignAgent(
+            { cocina: { type: 'windows_print', printerName: '[PC-CAJA] POS80', agentId: '' } },
+            ['PC-CAJA', 'PC-BARRA']
+        );
+        assert.equal(normalized.cocina.agentId, 'PC-CAJA');
+        assert.equal(normalized.cocina.printerName, 'POS80');
+        const v = validatePrinterConfig(normalized, ['PC-CAJA', 'PC-BARRA']);
+        assert.equal(v.valid, true);
+    });
 });
