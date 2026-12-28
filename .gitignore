@@ -65,6 +65,7 @@ local-printer-config.json
 local-printer-config.json.bak
 
 # Legacy debug & ad-hoc scripts
+_archive/
 server/scripts/legacy/
 patch_*.js
 fix_*.js
