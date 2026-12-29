@@ -1,3 +1,5 @@
+import { inferInvoiceIgvPercent } from './igvUtils';
+
 /**
  * billingPrintUtils.js
  * Utilidades para generación de HTML de tickets imprimibles (comprobantes SUNAT).
@@ -27,7 +29,8 @@ export function generatePrintableHtml(invoice, billingConfig, paymentMethod, suc
     const igvAmount = isExonerated ? 0 : parseFloat(invoice.igv || 0);
     const opAmount = isExonerated ? totalAmount : parseFloat(invoice.subtotal || 0);
     const opLabel = isExonerated ? 'OP. EXONERADA:' : 'OP. GRAVADA:';
-    const igvLabel = isExonerated ? 'I.G.V. (0%):' : `I.G.V. (${billingConfig?.igvTasa || 18}%):`;
+    const printedIgvPct = inferInvoiceIgvPercent(invoice, billingConfig?.igvTasa || 18, isExonerated);
+    const igvLabel = isExonerated ? 'I.G.V. (0%):' : `I.G.V. (${printedIgvPct}%):`;
 
     // Generate SUNAT QR Code pipe-delimited string
     const tipoComp = invoice.tipo === 'factura' ? '01' : '03';

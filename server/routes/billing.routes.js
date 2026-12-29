@@ -17,6 +17,11 @@ const {
   cleanString,
   cleanOptionalString
 } = require('../utils/sanitize');
+const {
+  resolveEffectiveIgvRate,
+  inferOriginalIgvRate,
+  getLimaDateString
+} = require('../utils/igvUtils');
 const SUNAT_HUB_URL = process.env.SUNAT_HUB_URL || 'https://sunat.maksuites.com.pe';
 
 // Convert number to Peruvian text (simple version)
@@ -97,7 +102,7 @@ router.get('/billing/config', async (req, res) => {
         razonSocial: '',
         direccion: '',
         facturacionElectronica: false,
-        igvTasa: 10.5,
+        igvTasa: resolveEffectiveIgvRate(10.5, getLimaDateString(), false),
         operacionesExoneradas: false,
         serieFactura: 'F001',
         serieBoleta: 'B001',
@@ -458,7 +463,8 @@ router.post('/billing/invoices', async (req, res) => {
     }
     const isExonerado = config.operacionesExoneradas;
     const afeCode = isExonerado ? '20' : '10';
-    const igvRate = parseFloat(config.igvTasa) / 100;
+    const effectiveIgvPct = resolveEffectiveIgvRate(config.igvTasa, targetFecha, isExonerado);
+    const igvRate = effectiveIgvPct / 100;
 
     // Correlativo auto-incremental por serie
     const serie = tipo === 'factura' ? config.serieFactura : config.serieBoleta;
@@ -700,7 +706,9 @@ router.post('/billing/invoices/:id/anular', async (req, res) => {
       const afeCode = isExonerado ? '20' : '10';
       const taxName = isExonerado ? 'EXO' : 'IGV';
       const taxCode = isExonerado ? '9997' : '1000';
-      const igvRate = parseFloat(config.igvTasa) / 100;
+      const originalDate = invoice.emitidoAt || invoice.createdAt;
+      const effectiveIgvPct = inferOriginalIgvRate(invoice.total, invoice.igv, config.igvTasa, originalDate, isExonerado);
+      const igvRate = effectiveIgvPct / 100;
       const rawItems = JSON.parse(invoice.items || '[]');
 
       // SUNAT does not accept negative PriceAmount values (UBL format restriction).

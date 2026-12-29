@@ -4,6 +4,7 @@ const path = require('path');
 
 const EventEmitter = require('events');
 const { resolveTarget } = require('./printRouting');
+const { inferOriginalIgvRate } = require('./igvUtils');
 
 // printEvent is used ONLY for real-time long-polling notification.
 // Actual job persistence is now in the DB (PrintJob table).
@@ -777,6 +778,13 @@ async function triggerInvoicePrint(invoice, account) {
     const subtotal = Number(invoice.subtotal); // base imponible
     const igv      = Number(invoice.igv);
     const total    = Number(invoice.total);
+    const printedIgvTasa = inferOriginalIgvRate(
+        total,
+        igv,
+        igvTasa,
+        invoice.emitidoAt || invoice.createdAt,
+        isExonerado
+    );
 
     // Always show all three operation lines (matching PDF)
     const opGravada   = isExonerado ? 0       : subtotal;
@@ -786,7 +794,7 @@ async function triggerInvoicePrint(invoice, account) {
     builder.line(formatLine("Op. Gravada:",   `S/ ${opGravada.toFixed(2)}`));
     builder.line(formatLine("Op. Exonerada:", `S/ ${opExonerada.toFixed(2)}`));
     builder.line(formatLine("Op. Inafecta:",  `S/ ${opInafecta.toFixed(2)}`));
-    builder.line(formatLine(`I.G.V. (${igvTasa.toFixed(1)}%):`, `S/ ${igv.toFixed(2)}`));
+    builder.line(formatLine(`I.G.V. (${printedIgvTasa.toFixed(1)}%):`, `S/ ${igv.toFixed(2)}`));
     builder.bold().line(formatLine("IMPORTE TOTAL:", `S/ ${total.toFixed(2)}`)).bold(false);
 
     // ─── QR CODE ──────────────────────────────────────────────────────────────

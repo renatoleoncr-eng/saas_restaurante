@@ -13,6 +13,7 @@ import { useModalBackHandler } from '../hooks/useModalBackHandler';
 import CharCount from './common/CharCount';
 import { humanizeErrorMessage } from '../utils/errorUtils';
 import { validateInvoiceForm, normalizeInvoicePayload } from '../utils/billingRules';
+import { inferInvoiceIgvPercent } from '../utils/igvUtils';
 import AgentTokensPanel from './AgentTokensPanel';
 import {
     autoAssignAgent,
@@ -365,7 +366,8 @@ const BillingConfigModal = ({ onClose }) => {
         const igvAmount = isExonerated ? 0 : parseFloat(invoice.igv || 0);
         const opAmount = isExonerated ? totalAmount : parseFloat(invoice.subtotal || 0);
         const opLabel = isExonerated ? 'OP. EXONERADA:' : 'OP. GRAVADA:';
-        const igvLabel = isExonerated ? 'I.G.V. (0%):' : `I.G.V. (${config?.igvTasa || 18}%):`;
+        const printedIgvPct = inferInvoiceIgvPercent(invoice, config?.igvTasa || 18, isExonerated);
+        const igvLabel = isExonerated ? 'I.G.V. (0%):' : `I.G.V. (${printedIgvPct}%):`;
 
         // Generate SUNAT QR Code pipe-delimited string
         const tipoComp = invoice.tipo === 'factura' ? '01' : '03';

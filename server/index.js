@@ -21,7 +21,8 @@ if (missingEnv.length > 0) {
 }
 
 const syncDB = require('./sync');
-const { sequelize, Tenant } = require('./models');
+const { sequelize, Tenant, BillingConfig } = require('./models');
+const { migrateMypeIgvTo2027 } = require('./utils/igvUtils');
 
 // Middleware
 const { tenantMiddleware, requireTenant } = require('./middleware/tenant.middleware');
@@ -578,6 +579,22 @@ app.get('*', (req, res) => {
 const PORT = process.env.PORT || 3003;
 // Wait for DB sync before starting server
 syncDB().then(() => {
+    // IGV 2027 Auto-Migration (10.5% -> 15% on 2027-01-01 00:00 America/Lima)
+    let igv2027MigrationCompleted = false;
+    const checkIgv2027Migration = async () => {
+        if (igv2027MigrationCompleted) return;
+        try {
+            const result = await migrateMypeIgvTo2027(BillingConfig);
+            if (!result.skipped) {
+                igv2027MigrationCompleted = true;
+            }
+        } catch (err) {
+            console.error('[IGV 2027 Migration] Error:', err.message);
+        }
+    };
+    checkIgv2027Migration();
+    setInterval(checkIgv2027Migration, 60000);
+
     server.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);
     });

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { resolveEffectiveIgvRate, inferInvoiceIgvPercent } from '../utils/igvUtils';
 import { 
     X, 
     FileText, 
@@ -345,11 +346,16 @@ const InvoiceManagementModal = ({ account, onClose, onRefresh, initialTab = null
         }
     }, [remainingBalance, history]);
 
-    // Tax Breakdown Calculation (Wave 3 Match)
+    // Tax Breakdown Calculation (Wave 3 Match + 2027 Date-Aware IGV)
+    const effectiveIgvPct = useMemo(
+        () => resolveEffectiveIgvRate(igvRateInput, fechaEmision, isExonerado),
+        [igvRateInput, fechaEmision, isExonerado]
+    );
+
     const breakdown = useMemo(() => {
         const totalPay = totalSelected;
         const finalTotalPay = totalSelected;
-        const rate = isExonerado ? 0 : (igvRateInput / 100);
+        const rate = isExonerado ? 0 : (effectiveIgvPct / 100);
         const finalTotalIgv = isExonerado ? 0 : parseFloat((finalTotalPay - (finalTotalPay / (1 + rate))).toFixed(2));
         const finalTotalBase = parseFloat((finalTotalPay - finalTotalIgv).toFixed(2));
 
@@ -361,7 +367,7 @@ const InvoiceManagementModal = ({ account, onClose, onRefresh, initialTab = null
             total_pay: finalTotalPay,
             total: finalTotalPay
         };
-    }, [totalSelected, isExonerado, igvRateInput]);
+    }, [totalSelected, isExonerado, effectiveIgvPct]);
 
     // Toggle item selection
     const toggleItem = (item) => {
@@ -438,7 +444,8 @@ const InvoiceManagementModal = ({ account, onClose, onRefresh, initialTab = null
         const igvAmount = isExonerated ? 0 : parseFloat(invoice.igv || 0);
         const opAmount = isExonerated ? totalAmount : parseFloat(invoice.subtotal || 0);
         const opLabel = isExonerated ? 'OP. EXONERADA:' : 'OP. GRAVADA:';
-        const igvLabel = isExonerated ? 'I.G.V. (0%):' : `I.G.V. (${config?.igvTasa || 18}%):`;
+        const printedIgvPct = inferInvoiceIgvPercent(invoice, config?.igvTasa || 18, isExonerated);
+        const igvLabel = isExonerated ? 'I.G.V. (0%):' : `I.G.V. (${printedIgvPct}%):`;
 
         // Generate SUNAT QR Code pipe-delimited string
         const tipoComp = invoice.tipo === 'factura' ? '01' : '03';
@@ -1229,6 +1236,11 @@ const InvoiceManagementModal = ({ account, onClose, onRefresh, initialTab = null
                                 className="bg-white border border-slate-200 px-3 py-2 rounded-xl text-xs font-black text-slate-800 outline-none focus:ring-2 focus:ring-blue-100 shadow-sm shrink-0"
                             />
                         </div>
+                        {!isExonerado && effectiveIgvPct !== parseFloat(igvRateInput) && (
+                            <p className="mt-2 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                Fecha {fechaEmision}: se aplicará IGV {effectiveIgvPct}% según normativa SUNAT.
+                            </p>
+                        )}
                     </div>
 
                     <div className="pt-4 border-t border-slate-100">

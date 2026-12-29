@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import axios from 'axios';
 import QRCode from 'qrcode';
 import html2pdf from 'html2pdf.js';
+import { inferInvoiceIgvPercent } from '../utils/igvUtils';
 
 export default function PublicReceipt() {
     const { hash } = useParams();
@@ -335,7 +336,7 @@ export default function PublicReceipt() {
                                 <td style={{ textAlign: 'right', paddingBottom: '2px' }}>S/ 0.00</td>
                             </tr>
                             <tr>
-                                <td style={{ textAlign: 'left', paddingBottom: '2px' }}>I.G.V. ({config?.igvTasa || 18}%)</td>
+                                <td style={{ textAlign: 'left', paddingBottom: '2px' }}>I.G.V. ({inferInvoiceIgvPercent(invoice, config?.igvTasa || 18, parseFloat(invoice.igv || 0) === 0)}%)</td>
                                 <td style={{ textAlign: 'right', paddingBottom: '2px' }}>S/ {parseFloat(invoice.igv).toFixed(2)}</td>
                             </tr>
                             <tr>
